@@ -6,7 +6,7 @@ import typer
 
 from sleepybricks.cli.runtime import bootstrap
 from sleepybricks.core.workspace import getClient
-from sleepybricks.utils.formatting import renderTable
+from sleepybricks.utils.formatting import emitRows
 
 
 def _buildLink(host: str, dashboard_id: str) -> str:
@@ -39,6 +39,7 @@ def register(app: typer.Typer) -> None:
         profile_list: str = typer.Argument(
             ..., help="Comma-separated profiles, e.g. 'dev,stg,us'."
         ),
+        json_output: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
     ) -> None:
         """Fetch published links for a dashboard across one or more workspaces.
 
@@ -47,7 +48,8 @@ def register(app: typer.Typer) -> None:
 
         Args:
             dashboard_name: Case-sensitive dashboard display name.
-            profile_list: Comma-separated list of profiles to search.
+            profile_list: Comma-separated list of profiles.
+            json_output: Emit JSON instead of a table.
 
         Returns:
             None.
@@ -57,7 +59,6 @@ def register(app: typer.Typer) -> None:
 
         rows: list[list[str]] = []
         for profile in profiles:
-            label = config.labelFor(profile)
             try:
                 client = getClient(profile)
                 matches = [
@@ -66,22 +67,30 @@ def register(app: typer.Typer) -> None:
                     if dashboard.display_name == dashboard_name
                 ]
             except Exception as error:  # noqa: BLE001 - surface any SDK/auth error per profile
-                rows.append([label, f"⚠️ error: {error}"])
+                rows.append([profile, f"⚠️ error: {error}"])
                 continue
 
             if not matches:
-                rows.append([label, "(not found)"])
+                rows.append([profile, "(not found)"])
                 continue
 
             if len(matches) > 1:
                 typer.secho(
-                    f"⚠️ {label}: found {len(matches)} dashboards named "
+                    f"⚠️ {config.labelFor(profile)}: found {len(matches)} dashboards named "
                     f"'{dashboard_name}'; using the first.",
                     fg=typer.colors.YELLOW,
+                    err=True,
                 )
 
             first = matches[0]
-            rows.append([label, _buildLink(client.config.host, first.dashboard_id)])
+            rows.append([profile, _buildLink(client.config.host, first.dashboard_id)])
 
-        typer.echo(f"\n✨ {dashboard_name} ✨\n")
-        typer.echo(renderTable(rows, headers=["Workspace", "Link"], table_style=config.table_style))
+        if not json_output:
+            typer.echo(f"\n✨ {dashboard_name} ✨")
+        emitRows(
+            rows,
+            ["Workspace", "Link"],
+            label_fn=config.labelFor,
+            table_style=config.table_style,
+            as_json=json_output,
+        )

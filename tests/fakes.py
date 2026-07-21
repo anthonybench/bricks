@@ -28,6 +28,7 @@ class _FakeWorkspace:
     def __init__(self, existing: list[str]) -> None:
         self._existing = set(existing)
         self.made: list[str] = []
+        self.uploaded: list[tuple[str, bool]] = []
 
     def get_status(self, path: str):
         if path not in self._existing:
@@ -37,6 +38,17 @@ class _FakeWorkspace:
     def mkdirs(self, path: str) -> None:
         self.made.append(path)
         self._existing.add(path)
+
+    def upload(self, path: str, content, *, format=None, language=None, overwrite: bool = False):
+        self.uploaded.append((path, overwrite))
+
+
+class _FakeDbfs:
+    def __init__(self) -> None:
+        self.uploaded: list[tuple[str, bool]] = []
+
+    def upload(self, path: str, src, *, overwrite: bool = False) -> None:
+        self.uploaded.append((path, overwrite))
 
 
 class _FakeLakeview:
@@ -64,6 +76,59 @@ class _FakeJobs:
         return SimpleNamespace(run_id=9000 + len(self.run_calls))
 
 
+class _FakeCurrentUser:
+    def __init__(self, user_name: str) -> None:
+        self._user_name = user_name
+
+    def me(self):
+        return SimpleNamespace(user_name=self._user_name)
+
+
+class _FakeClusterPolicies:
+    def __init__(self, policies: list[SimpleNamespace]) -> None:
+        self._policies = policies
+
+    def list(self):
+        return iter(self._policies)
+
+
+class _FakeClusters:
+    def __init__(self, clusters: list[SimpleNamespace], latest_lts: str) -> None:
+        self._clusters = clusters
+        self._latest_lts = latest_lts
+        self.pinned: list[str] = []
+        self.unpinned: list[str] = []
+        self.permanently_deleted: list[str] = []
+        self.created: list[dict] = []
+        self._next_id = 0
+
+    def list(self):
+        return iter(self._clusters)
+
+    def select_spark_version(self, long_term_support: bool = False, latest: bool = True) -> str:
+        return self._latest_lts
+
+    def select_node_type(self, **kwargs) -> str:
+        return "Standard_DS3_v2"
+
+    def create(self, *, cluster_name: str, spark_version: str, **kwargs):
+        self._next_id += 1
+        cluster_id = f"new-{self._next_id}"
+        self.created.append(
+            {"cluster_name": cluster_name, "spark_version": spark_version, **kwargs}
+        )
+        return SimpleNamespace(cluster_id=cluster_id)
+
+    def pin(self, cluster_id: str) -> None:
+        self.pinned.append(cluster_id)
+
+    def unpin(self, cluster_id: str) -> None:
+        self.unpinned.append(cluster_id)
+
+    def permanent_delete(self, cluster_id: str) -> None:
+        self.permanently_deleted.append(cluster_id)
+
+
 class FakeClient:
     """A configurable stand-in for ``WorkspaceClient``."""
 
@@ -75,37 +140,41 @@ class FakeClient:
         folders: list[str] | None = None,
         dashboards: list[SimpleNamespace] | None = None,
         jobs: list[SimpleNamespace] | None = None,
+        clusters: list[SimpleNamespace] | None = None,
+        policies: list[SimpleNamespace] | None = None,
+        user_name: str = "me@example.com",
+        latest_lts: str = "15.4.x-scala2.12",
     ) -> None:
         self.config = SimpleNamespace(host=host)
         self.secrets = _FakeSecrets(scopes or [])
         self.workspace = _FakeWorkspace(folders or [])
+        self.dbfs = _FakeDbfs()
         self.lakeview = _FakeLakeview(dashboards or [])
         self.jobs = _FakeJobs(jobs or [])
+        self.current_user = _FakeCurrentUser(user_name)
+        self.cluster_policies = _FakeClusterPolicies(policies or [])
+        self.clusters = _FakeClusters(clusters or [], latest_lts)
 
 
 def dashboard(display_name: str, dashboard_id: str) -> SimpleNamespace:
-    """Build a fake lakeview dashboard object.
-
-    Args:
-        display_name: The dashboard display name.
-        dashboard_id: The dashboard id.
-
-    Returns:
-        A namespace mimicking an SDK ``Dashboard``.
-    """
+    """Build a fake lakeview dashboard object."""
 
     return SimpleNamespace(display_name=display_name, dashboard_id=dashboard_id)
 
 
 def job(name: str, job_id: int) -> SimpleNamespace:
-    """Build a fake job object.
-
-    Args:
-        name: The job name.
-        job_id: The job id.
-
-    Returns:
-        A namespace mimicking an SDK ``BaseJob``.
-    """
+    """Build a fake job object."""
 
     return SimpleNamespace(job_id=job_id, settings=SimpleNamespace(name=name))
+
+
+def cluster(name: str, spark_version: str, cluster_id: str = "c-1") -> SimpleNamespace:
+    """Build a fake cluster-details object."""
+
+    return SimpleNamespace(cluster_name=name, cluster_id=cluster_id, spark_version=spark_version)
+
+
+def policy(name: str, policy_id: str = "p-1") -> SimpleNamespace:
+    """Build a fake cluster-policy object."""
+
+    return SimpleNamespace(name=name, policy_id=policy_id)

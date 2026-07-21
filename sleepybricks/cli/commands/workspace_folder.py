@@ -7,7 +7,7 @@ from databricks.sdk.errors import NotFound
 
 from sleepybricks.cli.runtime import bootstrap
 from sleepybricks.core.workspace import getClient
-from sleepybricks.utils.formatting import renderTable
+from sleepybricks.utils.formatting import emitRows
 
 
 def _normalizePath(folder_name: str) -> str:
@@ -40,6 +40,7 @@ def register(app: typer.Typer) -> None:
         profile_list: str = typer.Argument(
             ..., help="Comma-separated profiles, e.g. 'dev,stg,us'."
         ),
+        json_output: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
     ) -> None:
         """Create a workspace folder across one or more workspaces.
 
@@ -48,6 +49,7 @@ def register(app: typer.Typer) -> None:
         Args:
             folder_name: The folder path to create (``/`` prefixed if omitted).
             profile_list: Comma-separated list of profiles.
+            json_output: Emit JSON instead of a table.
 
         Returns:
             None.
@@ -58,23 +60,23 @@ def register(app: typer.Typer) -> None:
 
         rows: list[list[str]] = []
         for profile in profiles:
-            label = config.labelFor(profile)
             try:
                 client = getClient(profile)
                 try:
                     client.workspace.get_status(path)
-                    rows.append([label, path, "↩️ already existed"])
+                    rows.append([profile, path, "↩️ already existed"])
                     continue
                 except NotFound:
                     pass
                 client.workspace.mkdirs(path)
-                rows.append([label, path, "✅ created"])
+                rows.append([profile, path, "✅ created"])
             except Exception as error:  # noqa: BLE001 - surface any SDK/auth error per profile
-                rows.append([label, path, f"⚠️ error: {error}"])
+                rows.append([profile, path, f"⚠️ error: {error}"])
 
-        typer.echo()
-        typer.echo(
-            renderTable(
-                rows, headers=["Workspace", "Path", "Status"], table_style=config.table_style
-            )
+        emitRows(
+            rows,
+            ["Workspace", "Path", "Status"],
+            label_fn=config.labelFor,
+            table_style=config.table_style,
+            as_json=json_output,
         )

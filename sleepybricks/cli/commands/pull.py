@@ -8,7 +8,7 @@ from databricks.sdk.service.workspace import RepoInfo
 
 from sleepybricks.cli.runtime import bootstrap
 from sleepybricks.core.workspace import getClient
-from sleepybricks.utils.formatting import renderTable
+from sleepybricks.utils.formatting import emitRows
 
 
 def _findRepo(client: WorkspaceClient, repo_name: str) -> tuple[RepoInfo | None, int]:
@@ -42,12 +42,14 @@ def register(app: typer.Typer) -> None:
         profile_list: str = typer.Argument(
             ..., help="Comma-separated profiles, e.g. 'dev,stg,us'."
         ),
+        json_output: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
     ) -> None:
         """Pull the latest commit for a repo across one or more workspaces.
 
         Args:
             repo_name: The repo name to update.
             profile_list: Comma-separated list of profiles.
+            json_output: Emit JSON instead of a table.
 
         Returns:
             None.
@@ -57,17 +59,18 @@ def register(app: typer.Typer) -> None:
 
         rows: list[list[str]] = []
         for profile in profiles:
-            label = config.labelFor(profile)
             try:
                 client = getClient(profile)
                 repo, count = _findRepo(client, repo_name)
                 if repo is None:
-                    rows.append([label, repo_name, "-", "⚠️ not found (is it a git folder?)"])
+                    rows.append([profile, repo_name, "-", "⚠️ not found (is it a git folder?)"])
                     continue
                 if count > 1:
                     typer.secho(
-                        f"⚠️ {label}: {count} repos match '{repo_name}'; using {repo.path}.",
+                        f"⚠️ {config.labelFor(profile)}: {count} repos match "
+                        f"'{repo_name}'; using {repo.path}.",
                         fg=typer.colors.YELLOW,
+                        err=True,
                     )
 
                 if repo.branch:
@@ -77,15 +80,14 @@ def register(app: typer.Typer) -> None:
 
                 updated = client.repos.get(repo.id)
                 head = (updated.head_commit_id or "")[:8] or "-"
-                rows.append([label, repo.path, updated.branch or "-", f"✅ pulled @ {head}"])
+                rows.append([profile, repo.path, updated.branch or "-", f"✅ pulled @ {head}"])
             except Exception as error:  # noqa: BLE001 - surface any SDK/auth error per profile
-                rows.append([label, repo_name, "-", f"⚠️ error: {error}"])
+                rows.append([profile, repo_name, "-", f"⚠️ error: {error}"])
 
-        typer.echo()
-        typer.echo(
-            renderTable(
-                rows,
-                headers=["Workspace", "Repo", "Branch", "Status"],
-                table_style=config.table_style,
-            )
+        emitRows(
+            rows,
+            ["Workspace", "Repo", "Branch", "Status"],
+            label_fn=config.labelFor,
+            table_style=config.table_style,
+            as_json=json_output,
         )

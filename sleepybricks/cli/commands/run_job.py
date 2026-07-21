@@ -7,7 +7,7 @@ from databricks.sdk import WorkspaceClient
 
 from sleepybricks.cli.runtime import bootstrap
 from sleepybricks.core.workspace import getClient
-from sleepybricks.utils.formatting import renderTable
+from sleepybricks.utils.formatting import emitRows
 
 
 def _findJobsByName(client: WorkspaceClient, job_name: str) -> list:
@@ -62,6 +62,7 @@ def register(app: typer.Typer) -> None:
         profile_list: str = typer.Argument(
             ..., help="Comma-separated profiles, e.g. 'dev,stg,us'."
         ),
+        json_output: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
     ) -> None:
         """Trigger a job by exact name across one or more workspaces.
 
@@ -71,6 +72,7 @@ def register(app: typer.Typer) -> None:
         Args:
             job_name: Case-sensitive job name.
             profile_list: Comma-separated list of profiles.
+            json_output: Emit JSON instead of a table.
 
         Returns:
             None.
@@ -80,39 +82,40 @@ def register(app: typer.Typer) -> None:
 
         rows: list[list[str]] = []
         for profile in profiles:
-            label = config.labelFor(profile)
             try:
                 client = getClient(profile)
                 matches = _findJobsByName(client, job_name)
 
                 if not matches:
-                    rows.append([label, "-", "(not found)"])
+                    rows.append([profile, "-", "(not found)"])
                     continue
 
                 if len(matches) > 1:
                     typer.secho(
-                        f"⚠️ {label}: {len(matches)} jobs share the exact name "
-                        f"'{job_name}' — not run.",
+                        f"⚠️ {config.labelFor(profile)}: {len(matches)} jobs share the exact "
+                        f"name '{job_name}' — not run.",
                         fg=typer.colors.YELLOW,
+                        err=True,
                     )
-                    rows.append([label, "-", f"⚠️ {len(matches)} jobs share this name — not run"])
+                    rows.append([profile, "-", f"⚠️ {len(matches)} jobs share this name — not run"])
                     continue
 
                 job = matches[0]
                 waiter = client.jobs.run_now(job.job_id)
                 rows.append(
                     [
-                        label,
+                        profile,
                         str(job.job_id),
                         f"✅ started: {_runLink(client.config.host, job.job_id, waiter.run_id)}",
                     ]
                 )
             except Exception as error:  # noqa: BLE001 - surface any SDK/auth error per profile
-                rows.append([label, "-", f"⚠️ error: {error}"])
+                rows.append([profile, "-", f"⚠️ error: {error}"])
 
-        typer.echo()
-        typer.echo(
-            renderTable(
-                rows, headers=["Workspace", "Job ID", "Status"], table_style=config.table_style
-            )
+        emitRows(
+            rows,
+            ["Workspace", "Job ID", "Status"],
+            label_fn=config.labelFor,
+            table_style=config.table_style,
+            as_json=json_output,
         )

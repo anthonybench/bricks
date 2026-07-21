@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -11,7 +13,18 @@ from databricks.sdk.service.sql import StatementResponse, StatementState
 from sleepybricks.cli.runtime import bootstrap
 from sleepybricks.core.config import AppConfig
 from sleepybricks.core.workspace import findWarehouseId, getClient, runStatement
+from sleepybricks.utils.exporting import resolveCsvPath, writeCsvRows
 from sleepybricks.utils.formatting import renderTable
+
+
+@dataclass
+class _ProfileResult:
+    """A single workspace's query outcome."""
+
+    profile: str
+    columns: list[str] = field(default_factory=list)
+    rows: list[list] = field(default_factory=list)
+    error: Optional[str] = None
 
 
 def _resolveStatement(sql_file: Optional[Path], sql_string: Optional[str]) -> str:
@@ -43,35 +56,215 @@ def _resolveStatement(sql_file: Optional[Path], sql_string: Optional[str]) -> st
     return sql_file.read_text(encoding="utf-8")
 
 
-def _renderResult(response: StatementResponse, config: AppConfig) -> str:
-    """Render a statement response as text for a single workspace.
+def _extractRows(response: StatementResponse) -> tuple[list[str], list[list]]:
+    """Pull column names and data rows out of a successful statement response.
 
     Args:
-        response: The terminal statement response.
-        config: Application configuration (for table style).
+        response: A succeeded statement response.
 
     Returns:
-        Rendered output describing the result or failure.
+        A tuple of (column names, data rows).
     """
 
-    state = response.status.state if response.status is not None else None
+    manifest = response.manifest
+    result = response.result
+    columns = (
+        [column.name for column in manifest.schema.columns]
+        if manifest is not None and manifest.schema is not None and manifest.schema.columns
+        else []
+    )
+    data = result.data_array if result is not None and result.data_array else []
+    return columns, [list(row) for row in data]
 
-    if state == StatementState.SUCCEEDED:
-        manifest = response.manifest
-        result = response.result
-        columns = (
-            [column.name for column in manifest.schema.columns]
-            if manifest is not None and manifest.schema is not None and manifest.schema.columns
-            else []
+
+def _runForProfiles(profiles: list[str], config: AppConfig, statement: str) -> list[_ProfileResult]:
+    """Execute the statement in each workspace, capturing per-profile failures.
+
+    Args:
+        profiles: The validated profile names.
+        config: Application configuration.
+        statement: The SQL text to run.
+
+    Returns:
+        One :class:`_ProfileResult` per profile, in order.
+    """
+
+    results: list[_ProfileResult] = []
+    for profile in profiles:
+        warehouse_name = config.warehouseNameFor(profile)
+        try:
+            client = getClient(profile)
+            warehouse_id = findWarehouseId(client, warehouse_name)
+            if warehouse_id is None:
+                results.append(
+                    _ProfileResult(
+                        profile, error=f"serverless warehouse '{warehouse_name}' not found"
+                    )
+                )
+                continue
+            response = runStatement(client, statement, warehouse_id)
+            state = response.status.state if response.status is not None else None
+            if state != StatementState.SUCCEEDED:
+                detail = (
+                    response.status.error.message
+                    if response.status is not None and response.status.error is not None
+                    else str(state)
+                )
+                results.append(_ProfileResult(profile, error=f"{state}: {detail}"))
+                continue
+            columns, rows = _extractRows(response)
+            results.append(_ProfileResult(profile, columns=columns, rows=rows))
+        except Exception as error:  # noqa: BLE001 - surface any SDK/auth error per profile
+            results.append(_ProfileResult(profile, error=str(error)))
+    return results
+
+
+def _formatNumber(value: float) -> float | int:
+    """Render a float as an int when it is integral, else unchanged."""
+
+    return int(value) if value.is_integer() else value
+
+
+def _columnSum(result: _ProfileResult, column: str) -> tuple[Optional[float], Optional[str]]:
+    """Sum a numeric column in a result, returning (sum, error).
+
+    Args:
+        result: The workspace result to sum.
+        column: The column name to sum.
+
+    Returns:
+        A tuple of (sum, error); exactly one is non-``None``.
+    """
+
+    if column not in result.columns:
+        return None, f"column '{column}' not found"
+    index = result.columns.index(column)
+    total = 0.0
+    for row in result.rows:
+        value = row[index]
+        if value in (None, ""):
+            continue
+        try:
+            total += float(value)
+        except (TypeError, ValueError):
+            return None, f"column '{column}' is not numeric"
+    return total, None
+
+
+def _emitResults(results: list[_ProfileResult], config: AppConfig, as_json: bool) -> None:
+    """Print each workspace's full result set."""
+
+    if as_json:
+        payload = [
+            (
+                {"workspace": r.profile, "error": r.error}
+                if r.error
+                else {"workspace": r.profile, "columns": r.columns, "rows": r.rows}
+            )
+            for r in results
+        ]
+        typer.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+        return
+
+    for result in results:
+        typer.echo(f"\n─── {config.labelFor(result.profile)} ───")
+        if result.error:
+            typer.secho(f"⚠️ {result.error}", fg=typer.colors.YELLOW)
+        elif not result.rows:
+            typer.echo("✅ succeeded (no rows returned)")
+        else:
+            typer.echo(renderTable(result.rows, result.columns, config.table_style))
+
+
+def _emitSum(results: list[_ProfileResult], column: str, config: AppConfig, as_json: bool) -> None:
+    """Print the per-workspace sum of a column plus the grand total."""
+
+    per_profile: list[tuple[str, Optional[float], Optional[str]]] = []
+    total = 0.0
+    for result in results:
+        if result.error:
+            per_profile.append((result.profile, None, result.error))
+            continue
+        value, error = _columnSum(result, column)
+        per_profile.append((result.profile, value, error))
+        if value is not None:
+            total += value
+
+    if as_json:
+        sums = [
+            (
+                {"workspace": profile, "error": error}
+                if error is not None
+                else {"workspace": profile, "sum": _formatNumber(value or 0.0)}
+            )
+            for profile, value, error in per_profile
+        ]
+        typer.echo(
+            json.dumps(
+                {"column": column, "sums": sums, "total": _formatNumber(total)},
+                ensure_ascii=False,
+                indent=2,
+            )
         )
-        data = result.data_array if result is not None and result.data_array else []
-        if not data:
-            return "✅ succeeded (no rows returned)"
-        return renderTable(data, headers=columns, table_style=config.table_style)
+        return
 
-    if response.status is not None and response.status.error is not None:
-        return f"⚠️ {state}: {response.status.error.message}"
-    return f"⚠️ {state}"
+    rows: list[list[object]] = []
+    for profile, value, error in per_profile:
+        rendered = f"⚠️ {error}" if error is not None else _formatNumber(value or 0.0)
+        rows.append([config.labelFor(profile), rendered])
+    rows.append(["TOTAL", _formatNumber(total)])
+    typer.echo()
+    typer.echo(renderTable(rows, ["Workspace", f"sum({column})"], config.table_style))
+
+
+def _emitOut(results: list[_ProfileResult], out_raw: str, config: AppConfig, as_json: bool) -> None:
+    """Write combined results to a CSV and report what was written."""
+
+    canonical: list[str] = next((r.columns for r in results if r.error is None and r.columns), [])
+    output_path = resolveCsvPath(out_raw)
+
+    combined: list[list] = []
+    written_counts: list[tuple[str, Optional[int], Optional[str]]] = []
+    for result in results:
+        if result.error:
+            written_counts.append((result.profile, None, result.error))
+            continue
+        for row in result.rows:
+            combined.append([result.profile, *row])
+        written_counts.append((result.profile, len(result.rows), None))
+
+    if canonical:
+        writeCsvRows(output_path, ["profile", *canonical], combined)
+
+    if as_json:
+        payload = {
+            "path": str(output_path) if canonical else None,
+            "total_rows": len(combined),
+            "results": [
+                (
+                    {"workspace": profile, "error": error}
+                    if error is not None
+                    else {"workspace": profile, "rows_written": count}
+                )
+                for profile, count, error in written_counts
+            ],
+        }
+        typer.echo(json.dumps(payload, ensure_ascii=False, indent=2))
+        return
+
+    rows = [
+        [
+            config.labelFor(profile),
+            f"⚠️ {error}" if error is not None else str(count),
+        ]
+        for profile, count, error in written_counts
+    ]
+    typer.echo()
+    typer.echo(renderTable(rows, ["Workspace", "Rows written"], config.table_style))
+    if canonical:
+        typer.echo(f"\nWrote {len(combined)} rows to {output_path}")
+    else:
+        typer.secho("\nNo results to write.", fg=typer.colors.YELLOW)
 
 
 def register(app: typer.Typer) -> None:
@@ -95,40 +288,44 @@ def register(app: typer.Typer) -> None:
         sql_string: Optional[str] = typer.Option(
             None, "-s", "--string", help="Literal SQL string to execute."
         ),
+        out: Optional[str] = typer.Option(
+            None, "--out", help="Write combined results to this CSV path (.csv enforced)."
+        ),
+        sum_column: Optional[str] = typer.Option(
+            None, "--sum", help="Sum this column per workspace and show a grand total."
+        ),
+        json_output: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
     ) -> None:
         """Execute a SQL statement across one or more workspaces.
 
         Requires a serverless SQL warehouse (resolved from the configured
-        ``serverless_warehouse_name``) in each target workspace.
+        ``bricks_serverless_warehouse_name``) in each target workspace.
 
         Args:
             profile_list: Comma-separated list of profiles to run against.
             sql_file: Path to a ``.sql`` file (mutually exclusive with ``-s``).
             sql_string: Literal SQL text (mutually exclusive with ``-f``).
+            out: Optional CSV output path; writes all workspaces' rows with a
+                leading ``profile`` column.
+            sum_column: Optional column to sum per workspace and in total,
+                instead of printing rows.
+            json_output: Emit JSON instead of a table.
 
         Returns:
             None.
         """
 
+        if out is not None and sum_column is not None:
+            raise typer.BadParameter("Use only one of --out or --sum.")
+
         config, profiles = bootstrap(profile_list)
         statement = _resolveStatement(sql_file, sql_string)
 
-        for profile in profiles:
-            label = config.labelFor(profile)
-            typer.echo(f"\n─── {label} ───")
-            warehouse_name = config.warehouseNameFor(profile)
-            try:
-                client = getClient(profile)
-                warehouse_id = findWarehouseId(client, warehouse_name)
-                if warehouse_id is None:
-                    typer.secho(
-                        f"⚠️ serverless warehouse '{warehouse_name}' not found in this workspace.",
-                        fg=typer.colors.YELLOW,
-                    )
-                    continue
-                response = runStatement(client, statement, warehouse_id)
-            except Exception as error:  # noqa: BLE001 - surface any SDK/auth error per profile
-                typer.secho(f"⚠️ error: {error}", fg=typer.colors.YELLOW)
-                continue
+        results = _runForProfiles(profiles, config, statement)
 
-            typer.echo(_renderResult(response, config))
+        if sum_column is not None:
+            _emitSum(results, sum_column, config, json_output)
+        elif out is not None:
+            _emitOut(results, out, config, json_output)
+        else:
+            _emitResults(results, config, json_output)

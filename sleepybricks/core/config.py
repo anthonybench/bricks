@@ -84,3 +84,21 @@ def getConfig() -> AppConfig:
         env_emojis={str(k): str(v) for k, v in dict(env_emojis).items()},
         display_names={str(k): str(v) for k, v in dict(display_names).items()},
     )
+
+
+def getClusterSettings() -> tuple[str, str]:
+    """Return the personal-cluster name and policy from the shared config.
+
+    These keys are read only by the ``update-clusters`` command, so they are
+    required lazily here rather than in :func:`getConfig` — commands that don't
+    manage clusters never force the user to define them.
+
+    Returns:
+        A tuple of (personal cluster name, personal cluster policy name).
+    """
+
+    params = loadSleepyParams()
+    return (
+        str(requireParam(params, "bricks_personal_cluster_name")),
+        str(requireParam(params, "bricks_personal_cluster_policy")),
+    )

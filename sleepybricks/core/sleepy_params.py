@@ -34,6 +34,8 @@ DEFAULT_PARAMS: dict[str, Any] = {
     "bricks_serverless_warehouse_name": "<env>_serverless_warehouse",
     "bricks_env_emojis": {"dev": "👩‍💻", "stg": "🔧", "us": "🇺🇸"},
     "bricks_display_names": {"dev": "Development", "stg": "Staging", "us": "United States"},
+    "bricks_personal_cluster_name": "personal_cluster",
+    "bricks_personal_cluster_policy": "Personal Compute",
 }
 
 # This tool's own section of ``~/sleepyconfig/params.yml``. Written verbatim when
@@ -49,6 +51,8 @@ bricks_display_names:
   dev: "Development"
   stg: "Staging"
   us: "United States"
+bricks_personal_cluster_name: personal_cluster
+bricks_personal_cluster_policy: "Personal Compute"
 """
 
 

@@ -37,7 +37,7 @@ Every command takes a comma-separated `profile_list` naming the profiles to act 
 
 ## Using the CLI
 
-After setup, the `sleepybricks` command is available in your shell (or run it with `uv run sleepybricks ...`).
+After setup, the `sleepybricks` command is available in your shell (or run it with `uv run sleepybricks ...`). Every command accepts `--json` to emit structured rows instead of a table.
 
 ### `dash-links` — find dashboard links across workspaces
 
@@ -52,15 +52,24 @@ Dashboard names are matched case-sensitively. Names are not unique in databricks
 ```bash
 sleepybricks sql -s "select * from my_tbl" "dev,stg,us"
 sleepybricks sql -f ./queries/audit.sql "dev,stg"
+sleepybricks sql -s "select revenue from sales" "dev,stg" --sum revenue   # per-workspace + grand total
+sleepybricks sql -f ./queries/audit.sql "dev,stg" --out ./audit           # writes ./audit.csv
 ```
 
 Exactly one of `-s/--string` or `-f/--file` is required; `-f` requires a `.sql` extension. SQL needs a serverless SQL warehouse in each workspace, resolved from the configured `bricks_serverless_warehouse_name` (see Configuration).
 
+- `--out <path>` writes all workspaces' rows to one CSV with a leading `profile` column. The `.csv` extension is enforced (`audit` → `audit.csv`, `audit.txt` → `audit.txt.csv`).
+- `--sum <column>` prints each workspace's numeric sum of the column plus a grand total, instead of the rows.
+- `--out` and `--sum` are mutually exclusive.
+
 ### `write-secret` — write a secret into a scope
 
+The secret value is read from the `SLEEPYBRICKS_SECRET_STAGE` environment variable, never the command line (so it stays out of shell history and `ps`):
+
 ```bash
-sleepybricks write-secret my_scope api_key "s3cret" "dev,stg"
-sleepybricks write-secret my_scope.api_key "s3cret" "dev,stg"   # dotted shorthand
+export SLEEPYBRICKS_SECRET_STAGE='s3cret'
+sleepybricks write-secret my_scope api_key "dev,stg"
+sleepybricks write-secret my_scope.api_key "dev,stg"   # dotted shorthand
 ```
 
 The scope must already exist; if it does not, the relevant `create-scope` command is suggested.
@@ -89,6 +98,23 @@ sleepybricks run-job "Nightly ETL" "dev,stg"
 
 Matches the job name case-sensitively. Job names are not unique in databricks; if more than one job shares the exact name in a workspace, nothing is run there and the matching count is reported instead.
 
+### `update-clusters` — ensure a personal cluster in each workspace
+
+```bash
+sleepybricks update-clusters "dev,stg,us"
+```
+
+Ensures a pinned, single-user cluster named `bricks_personal_cluster_name`, using the `bricks_personal_cluster_policy` policy (both from config), on the latest LTS runtime. It creates and pins the cluster when missing, unpins/tears down/rebuilds it when on an old runtime, or simply (re)pins it when already current. Errors gracefully if the policy is not found.
+
+### `put-file` — upload a local file/notebook
+
+```bash
+sleepybricks put-file ./setup.py /Users/me@co.com/setup.py "dev,stg"   # workspace tree
+sleepybricks put-file ./data.csv /FileStore/tmp/data.csv "dev,stg"     # DBFS / filestore
+```
+
+Uploads a local file to the same destination path in each workspace. The destination API is chosen automatically: paths under `dbfs:/`, `/dbfs/`, or `/FileStore` go to DBFS; everything else goes to the workspace object tree. Existing files are overwritten.
+
 ### `create-workspace-folder` — make a workspace folder
 
 ```bash
@@ -106,7 +132,7 @@ sleepybricks sql --help
 
 ## Configuration
 
-`sleepybricks` reads its settings from the shared `~/sleepyconfig/params.yml`, writing only its own `bricks_*` section if the file is absent. See the [README](../README.md#configuration) for the full list of keys (`bricks_table_style`, `bricks_serverless_warehouse_name`, `bricks_env_emojis`, `bricks_display_names`).
+`sleepybricks` reads its settings from the shared `~/sleepyconfig/params.yml`, writing only its own `bricks_*` section if the file is absent. See the [README](../README.md#configuration) for the full list of keys (`bricks_table_style`, `bricks_serverless_warehouse_name`, `bricks_env_emojis`, `bricks_display_names`, `bricks_personal_cluster_name`, `bricks_personal_cluster_policy`).
 
 ## Teardown
 

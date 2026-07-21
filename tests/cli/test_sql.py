@@ -2,18 +2,41 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import typer
+from databricks.sdk.service.sql import StatementState
 from typer.testing import CliRunner
 
+import sleepybricks.cli.commands.sql as sql_cmd
 from sleepybricks.cli.commands.sql import _resolveStatement
 from sleepybricks.main import app
 from tests.conftest import writeDatabricksConfig
 
 runner = CliRunner()
+
+
+def _stmtResponse(columns: list[str], rows: list[list]) -> SimpleNamespace:
+    """Build a minimal succeeded StatementResponse-like object."""
+
+    schema = SimpleNamespace(columns=[SimpleNamespace(name=c) for c in columns])
+    return SimpleNamespace(
+        status=SimpleNamespace(state=StatementState.SUCCEEDED, error=None),
+        manifest=SimpleNamespace(schema=schema),
+        result=SimpleNamespace(data_array=rows),
+        statement_id="s1",
+    )
+
+
+def _patchSql(monkeypatch: pytest.MonkeyPatch, responses: dict[str, SimpleNamespace]) -> None:
+    """Wire the sql command to canned per-profile responses (no real SDK)."""
+
+    monkeypatch.setattr(sql_cmd, "getClient", lambda profile: SimpleNamespace(name=profile))
+    monkeypatch.setattr(sql_cmd, "findWarehouseId", lambda client, name: "wh-1")
+    monkeypatch.setattr(sql_cmd, "runStatement", lambda client, stmt, wid: responses[client.name])
 
 
 def testResolveStatementReadsSqlFile(tmp_path: Path) -> None:
@@ -68,3 +91,80 @@ def testSqlGracefulWhenProfileUnknown(env: SimpleNamespace) -> None:
 
     assert result.exit_code == 1
     assert "prod" in result.output
+
+
+def testSqlJsonResults(env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--json emits columns and rows per workspace."""
+
+    writeDatabricksConfig(env.cfg, ["dev"])
+    _patchSql(monkeypatch, {"dev": _stmtResponse(["x"], [["1"]])})
+
+    result = runner.invoke(app, ["sql", "-s", "select x", "dev", "--json"])
+
+    assert result.exit_code == 0
+    assert json.loads(result.output) == [{"workspace": "dev", "columns": ["x"], "rows": [["1"]]}]
+
+
+def testSqlSumPerWorkspaceAndTotal(env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--sum shows each workspace's sum and a grand total."""
+
+    writeDatabricksConfig(env.cfg, ["dev", "stg"])
+    _patchSql(
+        monkeypatch,
+        {
+            "dev": _stmtResponse(["amount"], [["10"], ["5"]]),
+            "stg": _stmtResponse(["amount"], [["2.5"]]),
+        },
+    )
+
+    result = runner.invoke(app, ["sql", "-s", "select amount", "dev,stg", "--sum", "amount"])
+
+    assert result.exit_code == 0
+    assert "15" in result.output
+    assert "2.5" in result.output
+    assert "TOTAL" in result.output
+    assert "17.5" in result.output
+
+
+def testSqlSumJson(env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--sum --json returns per-workspace sums and a total."""
+
+    writeDatabricksConfig(env.cfg, ["dev"])
+    _patchSql(monkeypatch, {"dev": _stmtResponse(["amount"], [["10"], ["5"]])})
+
+    result = runner.invoke(app, ["sql", "-s", "q", "dev", "--sum", "amount", "--json"])
+
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["total"] == 15
+    assert payload["sums"] == [{"workspace": "dev", "sum": 15}]
+
+
+def testSqlOutWritesCsvAndAppendsExtension(
+    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """--out writes a CSV (with a leading profile column) and enforces .csv."""
+
+    writeDatabricksConfig(env.cfg, ["dev"])
+    _patchSql(monkeypatch, {"dev": _stmtResponse(["a", "b"], [["1", "2"], ["3", "4"]])})
+
+    out = tmp_path / "result"  # no extension
+    result = runner.invoke(app, ["sql", "-s", "q", "dev", "--out", str(out)])
+
+    assert result.exit_code == 0
+    written = tmp_path / "result.csv"
+    assert written.exists()
+    lines = written.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "profile,a,b"
+    assert lines[1] == "dev,1,2"
+    assert lines[2] == "dev,3,4"
+
+
+def testSqlOutAndSumAreMutuallyExclusive(env: SimpleNamespace) -> None:
+    """Passing both --out and --sum is rejected."""
+
+    writeDatabricksConfig(env.cfg, ["dev"])
+
+    result = runner.invoke(app, ["sql", "-s", "q", "dev", "--out", "x", "--sum", "y"])
+
+    assert result.exit_code != 0

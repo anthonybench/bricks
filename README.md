@@ -20,31 +20,54 @@ Install the CLI globally with [uv](https://docs.astral.sh/uv/):
 uv tool install sleepybricks
 ```
 
+It's recommended to set an alias in your shell config:
+```sh
+alias bricks='sleepybricks'
+```
+
 ## Commands
 
 | Command                                                       | Description                                                                |
 | ------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `dash-links <dashboard_name> <profiles>`                      | Print the published link for a dashboard in each workspace.                |
 | `sql -s "<sql>" <profiles>` / `sql -f <file.sql> <profiles>`  | Execute raw sql or a file on the serverless warehouse set in sleepyconfig. |
-| `write-secret <scope> <key> <value> <profiles>`               | Write a secret into an existing scope in each workspace.                   |
-| `write-secret <scope>.<key> <value> <profiles>`               | Same, using the dotted shorthand.                                          |
+| `write-secret <scope> <key> <profiles>`                       | Write a secret into an existing scope in each workspace (value from env).  |
+| `write-secret <scope>.<key> <profiles>`                       | Same, using the dotted shorthand.                                          |
 | `create-scope <scope_name> <profiles>`                        | Create a secret scope in each workspace (skips existing).                  |
 | `pull-repo <repo_name> <profiles>`                            | Pull the latest commit for a git repo in each workspace.                   |
 | `run-job <job_name> <profiles>`                               | Trigger a job by exact name in each workspace (skips if the name is not unique). |
+| `update-clusters <profiles>`                                  | Ensure a pinned, latest-LTS personal cluster exists in each workspace.     |
+| `put-file <local_path> <databricks_path> <profiles>`          | Upload a local file/notebook to each workspace (workspace or DBFS path).   |
 | `create-workspace-folder <folder_name> <profiles>`            | Create a workspace folder in each workspace (skips existing).              |
+
+Every command accepts `--json` to emit structured rows instead of a table (handy for pipelines).
 
 ```sh
 sleepybricks dash-links "Scheduled Triage Device Metrics" "dev,eu"
 sleepybricks sql -s "select * from my_tbl" "dev,stg,us"
-sleepybricks sql -f "./query.sql" "dev,stg"
-sleepybricks write-secret my_scope.api_key "s3cret" "dev,stg"
+sleepybricks sql -s "select revenue from sales" "dev,stg" --sum revenue
+sleepybricks sql -f "./query.sql" "dev,stg" --out ./results   # writes ./results.csv
+export SLEEPYBRICKS_SECRET_STAGE='s3cret'
+sleepybricks write-secret my_scope.api_key "dev,stg"
 sleepybricks pull-repo databricks_templates "dev,stg,us"
 sleepybricks run-job "Nightly ETL" "dev,stg"
+sleepybricks update-clusters "dev,stg,us"
+sleepybricks put-file ./setup.py /Users/me@co.com/setup.py "dev,stg"
 sleepybricks create-workspace-folder databricks_templates "dev,stg,us"
 sleepybricks --help
 ```
 
 Dashboard names are matched case-sensitively and are not unique in databricks; the first match per workspace is used and a warning is shown when duplicates exist. `run-job` also matches job names case-sensitively, but because job names are not unique it will **not** run anything in a workspace where more than one job shares the exact name — it reports the count instead. The `sql` command needs a serverless SQL warehouse in each workspace — see Configuration below.
+
+### `sql` options
+
+- `--out <path>` — write all workspaces' rows to one CSV (with a leading `profile` column). The `.csv` extension is enforced: a path without it, or with a different one, gets `.csv` appended (`results` → `results.csv`, `out.txt` → `out.txt.csv`).
+- `--sum <column>` — instead of printing rows, sum that column per workspace and show a grand total across all workspaces.
+- `--out` and `--sum` are mutually exclusive.
+
+### `write-secret` and secrets
+
+The secret value is **not** a command-line argument (that would leak it into shell history and `ps`). Instead, export it into `SLEEPYBRICKS_SECRET_STAGE` first; `write-secret` reads it from there.
 
 ## Configuration
 
@@ -54,6 +77,8 @@ Dashboard names are matched case-sensitively and are not unique in databricks; t
 - `bricks_serverless_warehouse_name` — name of the serverless SQL warehouse used for compute. The `<env>` token is replaced with the active profile name, so the default `<env>_serverless_warehouse` resolves to `dev_serverless_warehouse` for the `dev` profile. Use a static value (no token) if your warehouse name is the same everywhere.
 - `bricks_env_emojis` — per-profile emoji used to decorate output labels.
 - `bricks_display_names` — per-profile friendly name used in output labels.
+- `bricks_personal_cluster_name` — cluster name that `update-clusters` ensures exists.
+- `bricks_personal_cluster_policy` — cluster policy name applied by `update-clusters` (must already exist in the workspace).
 
 ```yaml
 # sleepybricks
@@ -67,6 +92,8 @@ bricks_display_names:
   dev: "Development"
   stg: "Staging"
   us: "United States"
+bricks_personal_cluster_name: personal_cluster
+bricks_personal_cluster_policy: "Personal Compute"
 ```
 
 ## Development

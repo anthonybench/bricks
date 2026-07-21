@@ -18,11 +18,13 @@ authenticates by reading profiles from `~/.databrickscfg`.
 | Command                    | Form                                                                                  | Notes                                                                              |
 | -------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `dash-links`               | `dash-links <dashboard_name> <profiles>`                                              | Case-sensitive match. First match per workspace; warns on duplicates.              |
-| `sql`                      | `sql -f <file.sql> <profiles>` or `sql -s "<sql>" <profiles>`                         | `-f` requires a `.sql` extension. Needs a serverless SQL warehouse (see config).   |
-| `write-secret`             | `write-secret <scope> <key> <value> <profiles>` or `write-secret <scope>.<key> <value> <profiles>` | Scope must exist; otherwise the relevant `create-scope` command is suggested.      |
+| `sql`                      | `sql -f <file.sql> <profiles>` or `sql -s "<sql>" <profiles>` (`--out`, `--sum`)      | `-f` requires a `.sql` extension. Needs a serverless SQL warehouse (see config).   |
+| `write-secret`             | `write-secret <scope> <key> <profiles>` or `write-secret <scope>.<key> <profiles>`    | Value read from `$SLEEPYBRICKS_SECRET_STAGE`. Scope must exist; otherwise the relevant `create-scope` command is suggested. |
 | `create-scope`             | `create-scope <scope_name> <profiles>`                                                | Idempotent: existing scopes are skipped and reported.                              |
 | `pull-repo`                | `pull-repo <repo_name> <profiles>`                                                    | Matches the repo by name within its path; pulls latest on its branch.              |
 | `run-job`                  | `run-job <job_name> <profiles>`                                                       | Case-sensitive exact match. Job names are not unique; if more than one matches, nothing runs and the count is reported. |
+| `update-clusters`          | `update-clusters <profiles>`                                                          | Ensures a pinned, single-user, latest-LTS cluster (name/policy from config) exists; creates, rebuilds on old runtime, or (re)pins as needed. |
+| `put-file`                 | `put-file <local_path> <databricks_path> <profiles>`                                  | Uploads a local file/notebook; DBFS/filestore vs workspace is inferred from the destination prefix. Overwrites. |
 | `create-workspace-folder`  | `create-workspace-folder <folder_name> <profiles>`                                    | Path is `/`-prefixed if omitted. Existing folders are skipped and reported.        |
 
 ## Output
@@ -30,6 +32,15 @@ authenticates by reading profiles from `~/.databrickscfg`.
 All results are rendered with [tabulate](https://pypi.org/project/tabulate/),
 using the `bricks_table_style` from the shared sleepy config. Per-workspace rows
 are decorated with the configured emoji and display name for each profile.
+
+Every command also accepts `--json`, which emits a JSON array of per-workspace
+objects (keyed by the raw profile name) instead of a table, for pipeline use.
+
+The `sql` command has two extra output modes: `--out <path>` writes all
+workspaces' rows to a single CSV with a leading `profile` column (the `.csv`
+extension is enforced), and `--sum <column>` prints each workspace's numeric sum
+of a column plus a grand total instead of the rows. The two are mutually
+exclusive.
 
 ## Configuration
 
@@ -44,6 +55,11 @@ asks the user to verify their sleepyconfig. The sleepybricks keys are:
   `<env>` token is substituted with the active profile name at lookup time.
 - `bricks_env_emojis` — per-profile emoji for output labels.
 - `bricks_display_names` — per-profile friendly names for output labels.
+- `bricks_personal_cluster_name` — cluster name ensured by `update-clusters`.
+- `bricks_personal_cluster_policy` — cluster policy name applied by `update-clusters`.
+
+The cluster keys are required only by `update-clusters`; other commands do not
+force them to be present.
 
 ## Error handling
 

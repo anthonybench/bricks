@@ -17,17 +17,20 @@ bricks/                              # repository root (PyPI package: sleepybric
 │   │       ├── secrets.py           # `write-secret ...` and `create-scope ...`
 │   │       ├── pull.py              # `pull-repo <name> <profiles>`
 │   │       ├── run_job.py           # `run-job <name> <profiles>`
+│   │       ├── update_clusters.py   # `update-clusters <profiles>`
+│   │       ├── put_file.py          # `put-file <local> <remote> <profiles>`
 │   │       └── workspace_folder.py  # `create-workspace-folder <name> <profiles>`
 │   ├── core/
 │   │   ├── __init__.py
-│   │   ├── config.py                # App config (table style, warehouse name, labels)
+│   │   ├── config.py                # App config (table style, warehouse, labels, cluster settings)
 │   │   ├── sleepy_params.py         # Shared sleepy-utils config (~/sleepyconfig/params.yml)
 │   │   ├── credentials.py           # ~/.databrickscfg discovery and profile validation
 │   │   ├── workspace.py             # WorkspaceClient factory, warehouse lookup, SQL runner
 │   │   └── logging.py               # Shared logging setup
 │   └── utils/
 │       ├── __init__.py
-│       └── formatting.py            # Shared tabulate table helper
+│       ├── formatting.py            # Table + JSON output helper (emitRows)
+│       └── exporting.py             # CSV export helpers (stdlib csv)
 ├── tests/
 │   ├── conftest.py                  # Isolates sleepy + databricks config from the real home
 │   ├── fakes.py                     # Configurable WorkspaceClient stand-in
@@ -35,10 +38,13 @@ bricks/                              # repository root (PyPI package: sleepybric
 │   │   ├── test_sql.py
 │   │   ├── test_secrets.py
 │   │   ├── test_run_job.py
+│   │   ├── test_update_clusters.py
+│   │   ├── test_put_file.py
 │   │   └── test_workspace_and_dash.py
 │   └── core/
 │       ├── test_config.py
 │       ├── test_credentials.py
+│       ├── test_exporting.py
 │       └── test_sleepy_params.py
 ├── tools/                           # Scripts for humans to run
 │   ├── format.sh                    # Format shell and Python
