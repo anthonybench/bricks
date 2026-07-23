@@ -19,6 +19,7 @@ bricks/                              # repository root (PyPI package: sleepybric
 │   │       ├── run_job.py           # `run-job <name> <profiles>`
 │   │       ├── update_clusters.py   # `update-clusters <profiles>`
 │   │       ├── put_file.py          # `put-file <local> <remote> <profiles>`
+│   │       ├── snippets.py          # `snippets <name>` (local cheat sheets)
 │   │       └── workspace_folder.py  # `create-workspace-folder <name> <profiles>`
 │   ├── core/
 │   │   ├── __init__.py
@@ -40,6 +41,7 @@ bricks/                              # repository root (PyPI package: sleepybric
 │   │   ├── test_run_job.py
 │   │   ├── test_update_clusters.py
 │   │   ├── test_put_file.py
+│   │   ├── test_snippets.py
 │   │   └── test_workspace_and_dash.py
 │   └── core/
 │       ├── test_config.py

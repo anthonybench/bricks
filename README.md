@@ -39,8 +39,9 @@ alias bricks='sleepybricks'
 | `update-clusters <profiles>`                                  | Ensure a pinned, latest-LTS personal cluster exists in each workspace.     |
 | `put-file <local_path> <databricks_path> <profiles>`          | Upload a local file/notebook to each workspace (workspace or DBFS path).   |
 | `create-workspace-folder <folder_name> <profiles>`            | Create a workspace folder in each workspace (skips existing).              |
+| `snippets <name>`                                             | Print a local cheat sheet: `paths` (path reference) or `workspaces` (your configured workspaces). |
 
-Every command accepts `--json` to emit structured rows instead of a table (handy for pipelines).
+Every workspace command accepts `--json` to emit structured rows instead of a table (handy for pipelines). (`snippets` is a local reference printer, so it has no `--json`.)
 
 ```sh
 sleepybricks dash-links "Scheduled Triage Device Metrics" "dev,eu"
@@ -54,6 +55,8 @@ sleepybricks run-job "Nightly ETL" "dev,stg"
 sleepybricks update-clusters "dev,stg,us"
 sleepybricks put-file ./setup.py /Users/me@co.com/setup.py "dev,stg"
 sleepybricks create-workspace-folder databricks_templates "dev,stg,us"
+sleepybricks snippets paths
+sleepybricks snippets workspaces
 sleepybricks --help
 ```
 

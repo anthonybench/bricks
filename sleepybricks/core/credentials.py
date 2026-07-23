@@ -58,6 +58,31 @@ def loadAvailableProfiles() -> list[str]:
     return list(parser.sections())
 
 
+def loadProfileHosts() -> dict[str, str]:
+    """Return a mapping of profile name to its configured workspace host.
+
+    Returns:
+        An ordered mapping of profile (section) name to its ``host`` value
+        (empty string when a profile has no host), preserving file order.
+
+    Raises:
+        CredentialError: If the config file does not exist.
+    """
+
+    config_path = getDatabricksConfigPath()
+    if not config_path.exists():
+        raise CredentialError(
+            f"Databricks config not found at {config_path}.\n"
+            "sleepybricks reads workspace profiles from this file.\n"
+            "Create it by running `databricks configure --token` (repeat per workspace), "
+            "then retry."
+        )
+
+    parser = configparser.ConfigParser()
+    parser.read(config_path)
+    return {section: parser[section].get("host", "") for section in parser.sections()}
+
+
 def parseProfileList(profile_list: str) -> list[str]:
     """Parse a comma-separated profile list into a clean list of names.
 

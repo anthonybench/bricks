@@ -30,8 +30,15 @@ def testCreatesAndPinsWhenMissing(env, monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert result.exit_code == 0
     assert len(fake.clusters.created) == 1
-    assert fake.clusters.created[0]["cluster_name"] == NAME
-    assert fake.clusters.created[0]["spark_version"] == LATEST
+    created = fake.clusters.created[0]
+    assert created["cluster_name"] == NAME
+    assert created["spark_version"] == LATEST
+    # Lean on the policy: no is_single_node/kind, no overriding node type; the
+    # classic single-node shape (num_workers=0) plus policy defaults.
+    assert "is_single_node" not in created
+    assert "node_type_id" not in created
+    assert created["num_workers"] == 0
+    assert created["apply_policy_default_values"] is True
     assert fake.clusters.pinned == ["new-1"]
     assert "created + pinned" in result.output
 

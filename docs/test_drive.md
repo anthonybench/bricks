@@ -123,6 +123,20 @@ sleepybricks create-workspace-folder /Shared/my_folder "dev,stg"
 
 The path is `/`-prefixed if omitted. Existing folders are skipped and reported.
 
+### `snippets` — print a local cheat sheet
+
+```bash
+sleepybricks snippets paths        # path reference
+sleepybricks snippets workspaces   # your configured workspaces at a glance
+```
+
+Prints quick reference notes for a topic, all resolved locally (no workspace calls):
+
+- `paths` — workspace vs DBFS vs filestore paths, and when to use `dbfs:/` vs `/dbfs/` vs `/`. Purely static; needs nothing.
+- `workspaces` — a table of your configured workspaces (display name, profile, URL, cloud, and best-effort region) sourced from `~/.databrickscfg` and your sleepyconfig display names. Cloud is derived from the host; region shows `-` when it can't be determined (databricks URLs don't encode it).
+
+An unknown topic exits with the list of available topics.
+
 ### Help
 
 ```bash

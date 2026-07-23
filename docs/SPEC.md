@@ -26,6 +26,7 @@ authenticates by reading profiles from `~/.databrickscfg`.
 | `update-clusters`          | `update-clusters <profiles>`                                                          | Ensures a pinned, single-user, latest-LTS cluster (name/policy from config) exists; creates, rebuilds on old runtime, or (re)pins as needed. |
 | `put-file`                 | `put-file <local_path> <databricks_path> <profiles>`                                  | Uploads a local file/notebook; DBFS/filestore vs workspace is inferred from the destination prefix. Overwrites. |
 | `create-workspace-folder`  | `create-workspace-folder <folder_name> <profiles>`                                    | Path is `/`-prefixed if omitted. Existing folders are skipped and reported.        |
+| `snippets`                 | `snippets <name>`                                                                     | Prints a local cheat sheet. `paths`: path reference (static). `workspaces`: your configured workspaces (display name, profile, URL, cloud, best-effort region) from `~/.databrickscfg` + config — no network. Errors with the available topics on an unknown name. |
 
 ## Output
 
@@ -33,8 +34,9 @@ All results are rendered with [tabulate](https://pypi.org/project/tabulate/),
 using the `bricks_table_style` from the shared sleepy config. Per-workspace rows
 are decorated with the configured emoji and display name for each profile.
 
-Every command also accepts `--json`, which emits a JSON array of per-workspace
-objects (keyed by the raw profile name) instead of a table, for pipeline use.
+Every workspace command also accepts `--json`, which emits a JSON array of
+per-workspace objects (keyed by the raw profile name) instead of a table, for
+pipeline use. (`snippets` prints prose, so it has no `--json`.)
 
 The `sql` command has two extra output modes: `--out <path>` writes all
 workspaces' rows to a single CSV with a leading `profile` column (the `.csv`

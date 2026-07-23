@@ -50,7 +50,16 @@ def _createPersonalCluster(
     spark_version: str,
     single_user_name: str,
 ) -> str:
-    """Create a single-node, single-user interactive cluster.
+    """Create a single-node, single-user interactive cluster from the policy.
+
+    The cluster is defined primarily by its policy: with
+    ``apply_policy_default_values=True`` the policy supplies node type,
+    autotermination, tags, and the single-node spark conf
+    (``spark.databricks.cluster.profile: singleNode``). sleepybricks only pins
+    the runtime to the latest LTS and assigns single-user ownership, passing
+    ``num_workers=0`` for the classic single-node shape. Notably it does NOT
+    pass ``is_single_node`` (that field requires the newer ``kind`` cluster
+    form) or ``node_type_id`` (so the policy's default node type wins).
 
     Args:
         client: The workspace client.
@@ -66,13 +75,11 @@ def _createPersonalCluster(
     waiter = client.clusters.create(
         cluster_name=cluster_name,
         spark_version=spark_version,
-        node_type_id=client.clusters.select_node_type(local_disk=True),
         policy_id=policy_id,
         apply_policy_default_values=True,
-        autotermination_minutes=60,
+        num_workers=0,
         data_security_mode=DataSecurityMode.SINGLE_USER,
         single_user_name=single_user_name,
-        is_single_node=True,
     )
     return waiter.cluster_id
 
