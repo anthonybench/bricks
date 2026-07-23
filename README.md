@@ -41,7 +41,7 @@ alias bricks='sleepybricks'
 | `create-workspace-folder <folder_name> <profiles>`            | Create a workspace folder in each workspace (skips existing).              |
 | `snippets <name>`                                             | Print a local cheat sheet: `paths` (path reference) or `workspaces` (your configured workspaces). |
 
-Every workspace command accepts `--json` to emit structured rows instead of a table (handy for pipelines). (`snippets` is a local reference printer, so it has no `--json`.)
+Every workspace command accepts `--json` to emit structured rows instead of a table (handy for pipelines). (`snippets` prints reference text/tables, so it has no `--json`.)
 
 ```sh
 sleepybricks dash-links "Scheduled Triage Device Metrics" "dev,eu"

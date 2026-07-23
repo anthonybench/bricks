@@ -1,9 +1,9 @@
 """``snippets`` command: print quick cheat-sheet notes for a topic.
 
 Topics live in ``_SNIPPETS`` (name -> a callable returning text) so new ones can
-be added freely. Most topics are static references (``paths``); some read local
-config to summarize the user's setup (``workspaces``). No topic hits a workspace
-over the network.
+be added freely. Most topics are static references (``paths``); ``workspaces``
+summarizes the user's configured workspaces and makes a light per-workspace API
+call to best-effort resolve each one's region.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import typer
 
 from sleepybricks.core.config import getConfig
 from sleepybricks.core.credentials import CredentialError, loadProfileHosts
+from sleepybricks.core.workspace import getClient
 from sleepybricks.utils.formatting import renderTable
 
 _PATHS = """\
@@ -58,36 +59,77 @@ def _paths() -> str:
     return _PATHS
 
 
-def _cloudAndRegion(host: str) -> tuple[str, str]:
-    """Best-effort derive the cloud and region from a workspace host URL.
-
-    Cloud is inferred from the hostname suffix; region is generally not encoded
-    in databricks URLs, so it is returned as ``-`` when it can't be determined.
+def _cloudFromHost(host: str) -> str:
+    """Infer the cloud provider from a workspace host URL.
 
     Args:
         host: The workspace host URL.
 
     Returns:
-        A tuple of (cloud, region), each ``-`` when unknown.
+        ``aws``, ``azure``, ``gcp``, or ``-`` when unknown.
     """
 
     lowered = host.lower()
     if "azuredatabricks.net" in lowered:
-        cloud = "azure"
-    elif "gcp.databricks.com" in lowered:
-        cloud = "gcp"
-    elif "cloud.databricks.com" in lowered:
-        cloud = "aws"
-    else:
-        cloud = "-"
-    return cloud, "-"
+        return "azure"
+    if "gcp.databricks.com" in lowered:
+        return "gcp"
+    if "cloud.databricks.com" in lowered:
+        return "aws"
+    return "-"
+
+
+def _regionFromZone(zone: str) -> str:
+    """Derive a cloud region from an availability-zone string.
+
+    Handles AWS (``us-west-2a`` -> ``us-west-2``) and GCP
+    (``us-central1-a`` -> ``us-central1``) zone shapes.
+
+    Args:
+        zone: An availability-zone string.
+
+    Returns:
+        The region, or ``-`` when it can't be derived.
+    """
+
+    if not zone or zone == "auto":
+        return "-"
+    region = zone[:-1] if zone[-1].isalpha() else zone
+    region = region.rstrip("-")
+    return region or "-"
+
+
+def _regionForProfile(profile: str) -> str:
+    """Best-effort resolve a workspace's region via the zones API.
+
+    Uses ``clusters.list_zones`` (a workspace-scoped call, AWS-oriented). Any
+    failure — unsupported cloud, missing auth, no connectivity — yields ``-``.
+
+    Args:
+        profile: The databricks profile to query.
+
+    Returns:
+        The region, or ``-`` when it can't be determined.
+    """
+
+    try:
+        response = getClient(profile).clusters.list_zones()
+    except Exception:  # noqa: BLE001 - region is best-effort; any failure -> unknown
+        return "-"
+
+    zones = list(response.zones or [])
+    zone = response.default_zone or ""
+    if not zone or zone == "auto":
+        zone = zones[0] if zones else ""
+    return _regionFromZone(zone)
 
 
 def _workspaces() -> str:
     """Summarize the configured workspaces as a table.
 
     Reads profiles and hosts from ``~/.databrickscfg`` and display names from the
-    shared sleepy config. Cloud is derived from each host; region is best-effort.
+    shared sleepy config (both local). Cloud is derived from each host; region is
+    resolved best-effort via a light per-workspace API call.
 
     Returns:
         The rendered table.
@@ -100,14 +142,13 @@ def _workspaces() -> str:
     hosts = loadProfileHosts()
     rows: list[list[str]] = []
     for profile, host in hosts.items():
-        cloud, region = _cloudAndRegion(host)
         rows.append(
             [
                 config.display_names.get(profile, "-"),
                 profile,
                 host or "-",
-                cloud,
-                region,
+                _cloudFromHost(host),
+                _regionForProfile(profile),
             ]
         )
     return renderTable(

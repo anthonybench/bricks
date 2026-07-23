@@ -93,9 +93,10 @@ class _FakeClusterPolicies:
 
 
 class _FakeClusters:
-    def __init__(self, clusters: list[SimpleNamespace], latest_lts: str) -> None:
+    def __init__(self, clusters: list[SimpleNamespace], latest_lts: str, default_zone: str) -> None:
         self._clusters = clusters
         self._latest_lts = latest_lts
+        self._default_zone = default_zone
         self.pinned: list[str] = []
         self.unpinned: list[str] = []
         self.permanently_deleted: list[str] = []
@@ -104,6 +105,9 @@ class _FakeClusters:
 
     def list(self):
         return iter(self._clusters)
+
+    def list_zones(self):
+        return SimpleNamespace(default_zone=self._default_zone, zones=[self._default_zone])
 
     def select_spark_version(self, long_term_support: bool = False, latest: bool = True) -> str:
         return self._latest_lts
@@ -144,6 +148,7 @@ class FakeClient:
         policies: list[SimpleNamespace] | None = None,
         user_name: str = "me@example.com",
         latest_lts: str = "15.4.x-scala2.12",
+        default_zone: str = "us-west-2a",
     ) -> None:
         self.config = SimpleNamespace(host=host)
         self.secrets = _FakeSecrets(scopes or [])
@@ -153,7 +158,7 @@ class FakeClient:
         self.jobs = _FakeJobs(jobs or [])
         self.current_user = _FakeCurrentUser(user_name)
         self.cluster_policies = _FakeClusterPolicies(policies or [])
-        self.clusters = _FakeClusters(clusters or [], latest_lts)
+        self.clusters = _FakeClusters(clusters or [], latest_lts, default_zone)
 
 
 def dashboard(display_name: str, dashboard_id: str) -> SimpleNamespace:

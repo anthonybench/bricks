@@ -130,10 +130,10 @@ sleepybricks snippets paths        # path reference
 sleepybricks snippets workspaces   # your configured workspaces at a glance
 ```
 
-Prints quick reference notes for a topic, all resolved locally (no workspace calls):
+Prints quick reference notes for a topic:
 
-- `paths` — workspace vs DBFS vs filestore paths, and when to use `dbfs:/` vs `/dbfs/` vs `/`. Purely static; needs nothing.
-- `workspaces` — a table of your configured workspaces (display name, profile, URL, cloud, and best-effort region) sourced from `~/.databrickscfg` and your sleepyconfig display names. Cloud is derived from the host; region shows `-` when it can't be determined (databricks URLs don't encode it).
+- `paths` — workspace vs DBFS vs filestore paths, and when to use `dbfs:/` vs `/dbfs/` vs `/`. Purely static; no workspace connection or credentials needed.
+- `workspaces` — a table of your configured workspaces (display name, profile, URL, cloud, region) sourced from `~/.databrickscfg` and your sleepyconfig display names. Cloud is derived from the host. Region is resolved best-effort via a light per-workspace `list-zones` call (AWS-oriented, since databricks URLs don't encode region); it shows `-` for clouds/profiles where it can't be determined.
 
 An unknown topic exits with the list of available topics.
 
