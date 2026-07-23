@@ -19,14 +19,15 @@ bricks/                              # repository root (PyPI package: sleepybric
 │   │       ├── run_job.py           # `run-job <name> <profiles>`
 │   │       ├── update_clusters.py   # `update-clusters <profiles>`
 │   │       ├── put_file.py          # `put-file <local> <remote> <profiles>`
-│   │       ├── snippets.py          # `snippets <name>` (local cheat sheets)
+│   │       ├── propagate_file.py    # `propagate-file <src> <remote> <profiles>`
+│   │       ├── snippets.py          # `snippets <name>` (cheat sheets + workspace list)
 │   │       └── workspace_folder.py  # `create-workspace-folder <name> <profiles>`
 │   ├── core/
 │   │   ├── __init__.py
 │   │   ├── config.py                # App config (table style, warehouse, labels, cluster settings)
 │   │   ├── sleepy_params.py         # Shared sleepy-utils config (~/sleepyconfig/params.yml)
 │   │   ├── credentials.py           # ~/.databrickscfg discovery and profile validation
-│   │   ├── workspace.py             # WorkspaceClient factory, warehouse lookup, SQL runner
+│   │   ├── workspace.py             # WorkspaceClient factory, warehouse lookup, SQL runner, file up/download
 │   │   └── logging.py               # Shared logging setup
 │   └── utils/
 │       ├── __init__.py
@@ -41,6 +42,7 @@ bricks/                              # repository root (PyPI package: sleepybric
 │   │   ├── test_run_job.py
 │   │   ├── test_update_clusters.py
 │   │   ├── test_put_file.py
+│   │   ├── test_propagate_file.py
 │   │   ├── test_snippets.py
 │   │   └── test_workspace_and_dash.py
 │   └── core/

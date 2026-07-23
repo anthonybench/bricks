@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from types import SimpleNamespace
 
 from databricks.sdk.errors import NotFound
@@ -25,15 +26,16 @@ class _FakeSecrets:
 
 
 class _FakeWorkspace:
-    def __init__(self, existing: list[str]) -> None:
+    def __init__(self, existing: list[str], contents: dict[str, bytes]) -> None:
         self._existing = set(existing)
+        self._contents = dict(contents)
         self.made: list[str] = []
         self.uploaded: list[tuple[str, bool]] = []
 
     def get_status(self, path: str):
-        if path not in self._existing:
-            raise NotFound(f"{path} not found")
-        return SimpleNamespace(path=path)
+        if path in self._existing or path in self._contents:
+            return SimpleNamespace(path=path)
+        raise NotFound(f"{path} not found")
 
     def mkdirs(self, path: str) -> None:
         self.made.append(path)
@@ -42,13 +44,29 @@ class _FakeWorkspace:
     def upload(self, path: str, content, *, format=None, language=None, overwrite: bool = False):
         self.uploaded.append((path, overwrite))
 
+    def download(self, path: str, *, format=None):
+        if path not in self._contents:
+            raise NotFound(f"{path} not found")
+        return BytesIO(self._contents[path])
+
 
 class _FakeDbfs:
-    def __init__(self) -> None:
+    def __init__(self, contents: dict[str, bytes]) -> None:
+        self._contents = dict(contents)
         self.uploaded: list[tuple[str, bool]] = []
+
+    def get_status(self, path: str):
+        if path in self._contents:
+            return SimpleNamespace(path=path)
+        raise NotFound(f"{path} not found")
 
     def upload(self, path: str, src, *, overwrite: bool = False) -> None:
         self.uploaded.append((path, overwrite))
+
+    def download(self, path: str):
+        if path not in self._contents:
+            raise NotFound(f"{path} not found")
+        return BytesIO(self._contents[path])
 
 
 class _FakeLakeview:
@@ -149,11 +167,13 @@ class FakeClient:
         user_name: str = "me@example.com",
         latest_lts: str = "15.4.x-scala2.12",
         default_zone: str = "us-west-2a",
+        workspace_files: dict[str, bytes] | None = None,
+        dbfs_files: dict[str, bytes] | None = None,
     ) -> None:
         self.config = SimpleNamespace(host=host)
         self.secrets = _FakeSecrets(scopes or [])
-        self.workspace = _FakeWorkspace(folders or [])
-        self.dbfs = _FakeDbfs()
+        self.workspace = _FakeWorkspace(folders or [], workspace_files or {})
+        self.dbfs = _FakeDbfs(dbfs_files or {})
         self.lakeview = _FakeLakeview(dashboards or [])
         self.jobs = _FakeJobs(jobs or [])
         self.current_user = _FakeCurrentUser(user_name)

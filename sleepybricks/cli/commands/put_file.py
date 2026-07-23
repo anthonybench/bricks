@@ -2,36 +2,13 @@
 
 from __future__ import annotations
 
-import io
 from pathlib import Path
 
 import typer
-from databricks.sdk.service.workspace import ImportFormat
 
 from sleepybricks.cli.runtime import bootstrap
-from sleepybricks.core.workspace import getClient
+from sleepybricks.core.workspace import getClient, isDbfsPath, uploadFile
 from sleepybricks.utils.formatting import emitRows
-
-
-def _isDbfsPath(databricks_path: str) -> bool:
-    """Return whether a destination path targets DBFS/filestore.
-
-    Paths under DBFS (including the filestore) are uploaded via the DBFS API;
-    everything else is imported into the workspace object tree.
-
-    Args:
-        databricks_path: The destination path.
-
-    Returns:
-        ``True`` for DBFS/filestore destinations.
-    """
-
-    lowered = databricks_path.lower()
-    return (
-        lowered.startswith("dbfs:/")
-        or lowered.startswith("/dbfs/")
-        or lowered.startswith("/filestore")
-    )
 
 
 def register(app: typer.Typer) -> None:
@@ -75,22 +52,12 @@ def register(app: typer.Typer) -> None:
 
         config, profiles = bootstrap(profile_list)
         data = local_path.read_bytes()
-        to_dbfs = _isDbfsPath(databricks_path)
-        kind = "dbfs" if to_dbfs else "workspace"
+        kind = "dbfs" if isDbfsPath(databricks_path) else "workspace"
 
         rows: list[list[str]] = []
         for profile in profiles:
             try:
-                client = getClient(profile)
-                if to_dbfs:
-                    client.dbfs.upload(databricks_path, io.BytesIO(data), overwrite=True)
-                else:
-                    client.workspace.upload(
-                        databricks_path,
-                        io.BytesIO(data),
-                        format=ImportFormat.AUTO,
-                        overwrite=True,
-                    )
+                uploadFile(getClient(profile), databricks_path, data)
                 rows.append([profile, databricks_path, f"✅ uploaded → {kind}"])
             except Exception as error:  # noqa: BLE001 - surface any SDK/auth error per profile
                 rows.append([profile, databricks_path, f"⚠️ error: {error}"])

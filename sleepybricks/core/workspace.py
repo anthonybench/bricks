@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import time
+from io import BytesIO
 
 from databricks.sdk import WorkspaceClient
+from databricks.sdk.errors import NotFound
 from databricks.sdk.service.sql import StatementResponse, StatementState
+from databricks.sdk.service.workspace import ImportFormat
 
 # Terminal statement states; anything else means the query is still in flight.
 _TERMINAL_STATES = {
@@ -30,6 +33,86 @@ def getClient(profile: str) -> WorkspaceClient:
     """
 
     return WorkspaceClient(profile=profile)
+
+
+def isDbfsPath(databricks_path: str) -> bool:
+    """Return whether a databricks path targets DBFS/filestore.
+
+    DBFS (including the filestore) uses the DBFS API; everything else lives in
+    the workspace object tree.
+
+    Args:
+        databricks_path: The path to classify.
+
+    Returns:
+        ``True`` for DBFS/filestore paths, ``False`` for workspace paths.
+    """
+
+    lowered = databricks_path.lower()
+    return (
+        lowered.startswith("dbfs:/")
+        or lowered.startswith("/dbfs/")
+        or lowered.startswith("/filestore")
+    )
+
+
+def pathExists(client: WorkspaceClient, databricks_path: str) -> bool:
+    """Return whether a file/object exists at a databricks path.
+
+    Args:
+        client: The workspace client to query.
+        databricks_path: The path to check (DBFS or workspace).
+
+    Returns:
+        ``True`` when the path exists.
+    """
+
+    try:
+        if isDbfsPath(databricks_path):
+            client.dbfs.get_status(databricks_path)
+        else:
+            client.workspace.get_status(databricks_path)
+        return True
+    except NotFound:
+        return False
+
+
+def downloadFile(client: WorkspaceClient, databricks_path: str) -> bytes:
+    """Download the contents of a file at a databricks path.
+
+    Args:
+        client: The workspace client to read from.
+        databricks_path: The source path (DBFS or workspace).
+
+    Returns:
+        The file contents as bytes.
+    """
+
+    if isDbfsPath(databricks_path):
+        stream = client.dbfs.download(databricks_path)
+    else:
+        stream = client.workspace.download(databricks_path)
+    return stream.read()
+
+
+def uploadFile(client: WorkspaceClient, databricks_path: str, content: bytes) -> None:
+    """Upload (overwriting) file contents to a databricks path.
+
+    Args:
+        client: The workspace client to write to.
+        databricks_path: The destination path (DBFS or workspace).
+        content: The bytes to write.
+
+    Returns:
+        None.
+    """
+
+    if isDbfsPath(databricks_path):
+        client.dbfs.upload(databricks_path, BytesIO(content), overwrite=True)
+    else:
+        client.workspace.upload(
+            databricks_path, BytesIO(content), format=ImportFormat.AUTO, overwrite=True
+        )
 
 
 def findWarehouseId(client: WorkspaceClient, warehouse_name: str) -> str | None:

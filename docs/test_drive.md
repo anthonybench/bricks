@@ -115,6 +115,14 @@ sleepybricks put-file ./data.csv /FileStore/tmp/data.csv "dev,stg"     # DBFS / 
 
 Uploads a local file to the same destination path in each workspace. The destination API is chosen automatically: paths under `dbfs:/`, `/dbfs/`, or `/FileStore` go to DBFS; everything else goes to the workspace object tree. Existing files are overwritten.
 
+### `propagate-file` — copy a file between workspaces
+
+```bash
+sleepybricks propagate-file dev /Users/me@co.com/my_notebook "qa,stg"
+```
+
+Reads the file at the given path from the **source** workspace (`dev` here) and writes it to each target (`qa`, `stg`) at the same path, overwriting when it already exists. Each target reports whether the file was **created** or **overwritten**. Like `put-file`, DBFS vs workspace is inferred from the path. If the source file can't be read, nothing is written and the command exits non-zero.
+
 ### `create-workspace-folder` — make a workspace folder
 
 ```bash
