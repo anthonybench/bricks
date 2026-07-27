@@ -13,6 +13,7 @@ bricks/                              # repository root (PyPI package: sleepybric
 │   │   └── commands/
 │   │       ├── __init__.py          # Auto-registers all command modules
 │   │       ├── dash_links.py        # `dash-links <name> <profiles>`
+│   │       ├── groups_audit.py      # `groups-audit` (account-level, no profiles)
 │   │       ├── sql.py               # `sql -f|-s ... <profiles>`
 │   │       ├── secrets.py           # `write-secret ...` and `create-scope ...`
 │   │       ├── pull.py              # `pull-repo <name> <profiles>`
@@ -27,7 +28,7 @@ bricks/                              # repository root (PyPI package: sleepybric
 │   │   ├── config.py                # App config (table style, warehouse, labels, cluster settings)
 │   │   ├── sleepy_params.py         # Shared sleepy-utils config (~/sleepyconfig/params.yml)
 │   │   ├── credentials.py           # ~/.databrickscfg discovery and profile validation
-│   │   ├── workspace.py             # WorkspaceClient factory, warehouse lookup, SQL runner, file up/download
+│   │   ├── workspace.py             # Workspace/Account client factories, warehouse lookup, SQL runner, file up/download
 │   │   └── logging.py               # Shared logging setup
 │   └── utils/
 │       ├── __init__.py
@@ -39,6 +40,7 @@ bricks/                              # repository root (PyPI package: sleepybric
 │   ├── cli/
 │   │   ├── test_sql.py
 │   │   ├── test_secrets.py
+│   │   ├── test_groups_audit.py
 │   │   ├── test_run_job.py
 │   │   ├── test_update_clusters.py
 │   │   ├── test_put_file.py

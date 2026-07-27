@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from io import BytesIO
 
-from databricks.sdk import WorkspaceClient
+from databricks.sdk import AccountClient, WorkspaceClient
 from databricks.sdk.errors import NotFound
 from databricks.sdk.service.sql import StatementResponse, StatementState
 from databricks.sdk.service.workspace import ImportFormat
@@ -33,6 +33,27 @@ def getClient(profile: str) -> WorkspaceClient:
     """
 
     return WorkspaceClient(profile=profile)
+
+
+def getAccountClient(profile: str | None = None) -> AccountClient:
+    """Build an account-level client for account-scoped operations.
+
+    Account operations (users, groups) are not tied to a single workspace. When
+    a profile is given it is used; otherwise the SDK's default account-auth
+    resolution applies (env vars or the default account profile).
+
+    Args:
+        profile: Optional account profile name in ``~/.databrickscfg`` (a profile
+            whose host is ``accounts.<cloud>.databricks.com`` with an
+            ``account_id``).
+
+    Returns:
+        A configured :class:`AccountClient`.
+    """
+
+    if profile:
+        return AccountClient(profile=profile)
+    return AccountClient()
 
 
 def isDbfsPath(databricks_path: str) -> bool:

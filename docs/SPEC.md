@@ -8,8 +8,10 @@ authenticates by reading profiles from `~/.databrickscfg`.
 
 - Profiles are read from `~/.databrickscfg` (overridable via the standard
   `DATABRICKS_CONFIG_FILE` env var, which the SDK also honors).
-- Every command takes a `profile_list`: a comma-separated list of profile names
-  such as `dev,stg,us`.
+- Most commands take a `profile_list`: a comma-separated list of profile names
+  such as `dev,stg,us`. The exception is `groups-audit`, which is account-scoped
+  and authenticates with an account profile (via `--profile` or default account
+  auth) instead.
 - If the config file is missing, or any requested profile is absent, the CLI
   exits with a clear, actionable message (it never silently fails to auth).
 
@@ -28,6 +30,7 @@ authenticates by reading profiles from `~/.databrickscfg`.
 | `propagate-file`           | `propagate-file <source_profile> <databricks_path> <profiles>`                        | Reads the file from `source_profile` and writes it to each target at the same path, overwriting; reports created vs overwritten per target. DBFS vs workspace inferred from the path. |
 | `create-workspace-folder`  | `create-workspace-folder <folder_name> <profiles>`                                    | Path is `/`-prefixed if omitted. Existing folders are skipped and reported.        |
 | `snippets`                 | `snippets <name>`                                                                     | Prints a cheat sheet. `paths`: static path reference (no network). `workspaces`: your configured workspaces (display name, profile, URL, cloud from `~/.databrickscfg` + config; region resolved best-effort via a light per-workspace `list-zones` call, `-` when unavailable). Errors with the available topics on an unknown name. |
+| `groups-audit`             | `groups-audit [--inactive] [--profile <p>]`                                           | Account-scoped (no profile list): lists each account group with its member users (email, display name, active) via the account SCIM API. `--inactive` keeps only inactive users and skips groups without any. `--profile` selects an account profile; otherwise default account auth is used. |
 
 ## Output
 
@@ -35,9 +38,10 @@ All results are rendered with [tabulate](https://pypi.org/project/tabulate/),
 using the `bricks_table_style` from the shared sleepy config. Per-workspace rows
 are decorated with the configured emoji and display name for each profile.
 
-Every workspace command also accepts `--json`, which emits a JSON array of
-per-workspace objects (keyed by the raw profile name) instead of a table, for
-pipeline use. (`snippets` prints prose, so it has no `--json`.)
+Most commands also accept `--json`, which emits structured output instead of a
+table for pipeline use — a JSON array of per-workspace objects (keyed by the raw
+profile name) for the workspace commands, and a group-keyed array for
+`groups-audit`. (`snippets` prints prose, so it has no `--json`.)
 
 The `sql` command has two extra output modes: `--out <path>` writes all
 workspaces' rows to a single CSV with a leading `profile` column (the `.csv`

@@ -145,6 +145,16 @@ Prints quick reference notes for a topic:
 
 An unknown topic exits with the list of available topics.
 
+### `groups-audit` — audit account-level groups and users
+
+```bash
+sleepybricks groups-audit                       # every group and its users
+sleepybricks groups-audit --inactive            # only likely-departed users
+sleepybricks groups-audit --profile my_account  # pick an account profile
+```
+
+Account-scoped, so it takes **no** profile list. It prints a table per account group (email, display name, active). `--inactive` keeps only inactive users — likely former employees who should be removed — and skips groups that have none. Authentication uses an account-level profile (host `accounts.<cloud>.databricks.com` with an `account_id`), chosen via `--profile` or your default account auth.
+
 ### Help
 
 ```bash

@@ -181,10 +181,59 @@ class FakeClient:
         self.clusters = _FakeClusters(clusters or [], latest_lts, default_zone)
 
 
+class _FakeAccountUsers:
+    def __init__(self, users: list[SimpleNamespace]) -> None:
+        self._users = users
+
+    def list(self):
+        return iter(self._users)
+
+
+class _FakeAccountGroups:
+    def __init__(self, groups: list[SimpleNamespace]) -> None:
+        self._groups = groups
+
+    def list(self):
+        return iter(self._groups)
+
+    def get(self, id: str):
+        return next(group for group in self._groups if group.id == id)
+
+
+class FakeAccountClient:
+    """A configurable stand-in for ``AccountClient``."""
+
+    def __init__(
+        self,
+        *,
+        users: list[SimpleNamespace] | None = None,
+        groups: list[SimpleNamespace] | None = None,
+    ) -> None:
+        self.users = _FakeAccountUsers(users or [])
+        self.groups = _FakeAccountGroups(groups or [])
+
+
 def dashboard(display_name: str, dashboard_id: str) -> SimpleNamespace:
     """Build a fake lakeview dashboard object."""
 
     return SimpleNamespace(display_name=display_name, dashboard_id=dashboard_id)
+
+
+def accountUser(user_name: str, display_name: str, active: bool, user_id: str) -> SimpleNamespace:
+    """Build a fake account user (SCIM ``User``)."""
+
+    return SimpleNamespace(
+        id=user_id, user_name=user_name, display_name=display_name, active=active
+    )
+
+
+def accountGroup(
+    display_name: str, member_ids: list[str], group_id: str = "g-1"
+) -> SimpleNamespace:
+    """Build a fake account group whose members reference user ids."""
+
+    members = [SimpleNamespace(value=mid, ref=f"Users/{mid}", display=None) for mid in member_ids]
+    return SimpleNamespace(id=group_id, display_name=display_name, members=members)
 
 
 def job(name: str, job_id: int) -> SimpleNamespace:

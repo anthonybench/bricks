@@ -6,7 +6,7 @@ It authenticates by reading profiles from `~/.databrickscfg` (the same file the 
 
 ## Authentication
 
-Every command takes a comma-separated `profile_list` (e.g. `dev,stg,us`) naming profiles defined in `~/.databrickscfg`. Create that file with the databricks CLI if you don't have one:
+Most commands take a comma-separated `profile_list` (e.g. `dev,stg,us`) naming profiles defined in `~/.databrickscfg` (`groups-audit` is the exception — it's account-scoped). Create that file with the databricks CLI if you don't have one:
 
 ```sh
 databricks configure --token   # repeat once per workspace/profile
@@ -41,8 +41,9 @@ alias bricks='sleepybricks'
 | `propagate-file <source_profile> <databricks_path> <profiles>` | Copy a file from one workspace to the others at the same path (overwrites). |
 | `create-workspace-folder <folder_name> <profiles>`            | Create a workspace folder in each workspace (skips existing).              |
 | `snippets <name>`                                             | Print a local cheat sheet: `paths` (path reference) or `workspaces` (your configured workspaces). |
+| `groups-audit`                                                | Audit **account-level** groups and their users (no profile list); `--inactive` shows only likely-departed users. |
 
-Every workspace command accepts `--json` to emit structured rows instead of a table (handy for pipelines). (`snippets` prints reference text/tables, so it has no `--json`.)
+Most commands accept `--json` to emit structured output instead of a table (handy for pipelines). (`snippets` prints reference text, so it has no `--json`.)
 
 ```sh
 sleepybricks dash-links "Scheduled Triage Device Metrics" "dev,eu"
@@ -59,6 +60,7 @@ sleepybricks propagate-file dev /Users/me@co.com/my_notebook "qa,stg"
 sleepybricks create-workspace-folder databricks_templates "dev,stg,us"
 sleepybricks snippets paths
 sleepybricks snippets workspaces
+sleepybricks groups-audit --inactive
 sleepybricks --help
 ```
 
