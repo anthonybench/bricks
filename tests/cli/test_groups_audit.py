@@ -23,6 +23,7 @@ def _account() -> FakeAccountClient:
     groups = [
         accountGroup("Engineering", ["u1", "u2"], group_id="g1"),
         accountGroup("Data", ["u1"], group_id="g2"),  # only active members
+        accountGroup("account users", ["u1", "u2"], group_id="g0"),  # all-users; excluded
     ]
     return FakeAccountClient(users=users, groups=groups)
 
@@ -48,6 +49,7 @@ def testGroupsAuditAutoDetectsAccountProfile(env, monkeypatch: pytest.MonkeyPatc
     assert "alice@corp.com" in result.output
     assert "bob@corp.com" in result.output
     assert "True" in result.output and "False" in result.output
+    assert "account users" not in result.output  # all-users group always excluded
 
 
 def testGroupsAuditErrorsWhenNoAccountProfile(env) -> None:
@@ -115,6 +117,7 @@ def testGroupsAuditJson(env, monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert result.exit_code == 0
     payload = json.loads(result.output)
+    assert "account users" not in [g["group"] for g in payload]  # excluded
     eng = next(g for g in payload if g["group"] == "Engineering")
     assert {"email": "bob@corp.com", "display_name": "Bob", "active": False} in eng["members"]
     assert {"email": "alice@corp.com", "display_name": "Alice", "active": True} in eng["members"]

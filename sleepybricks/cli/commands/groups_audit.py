@@ -13,6 +13,10 @@ from sleepybricks.core.credentials import CredentialError, resolveAccountProfile
 from sleepybricks.core.workspace import getAccountClient
 from sleepybricks.utils.formatting import renderTable
 
+# Groups always excluded from the audit. "account users" is the built-in
+# all-users group — it contains everyone, so it adds no auditing signal.
+_EXCLUDED_GROUPS = {"account users"}
+
 
 def _collectGroups(client: AccountClient) -> list[tuple[object, list]]:
     """Return each account group paired with its member users.
@@ -34,6 +38,8 @@ def _collectGroups(client: AccountClient) -> list[tuple[object, list]]:
     users_by_id = {user.id: user for user in client.users.list()}
     collected: list[tuple[object, list]] = []
     for group in client.groups.list():
+        if (group.display_name or "").strip().lower() in _EXCLUDED_GROUPS:
+            continue
         full_group = client.groups.get(group.id)
         member_users = []
         for member in full_group.members or []:
