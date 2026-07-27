@@ -148,12 +148,13 @@ An unknown topic exits with the list of available topics.
 ### `groups-audit` — audit account-level groups and users
 
 ```bash
-sleepybricks groups-audit                       # every group and its users
-sleepybricks groups-audit --inactive            # only likely-departed users
-sleepybricks groups-audit --profile my_account  # pick an account profile
+sleepybricks groups-audit                                # every group and its users
+sleepybricks groups-audit --inactive                     # only likely-departed users
+sleepybricks groups-audit --users "ada@x.com,bob@x.com"  # only these users
+sleepybricks groups-audit --profile my_account           # pick an account profile
 ```
 
-Account-scoped, so it takes **no** profile list. It prints a table per account group (email, display name, active), always excluding the built-in `account users` all-users group. `--inactive` keeps only inactive users — likely former employees who should be removed — and skips groups that have none. The account profile is **auto-detected** from `~/.databrickscfg` by content — any section with an accounts host (`accounts.<cloud>.databricks.com`) and an `account_id`, regardless of its name. If there are zero or several such profiles, it asks you to pick one with `--profile`.
+Account-scoped, so it takes **no** profile list. It prints a table per account group (email, display name, active), always excluding the built-in `account users` all-users group. `--inactive` keeps only inactive users — likely former employees who should be removed. `--users` (comma-separated emails, matched case-insensitively) keeps only those users. Either filter also hides any group left with no matching users, and the two compose (e.g. `--users … --inactive` shows only those users who are inactive). The account profile is **auto-detected** from `~/.databrickscfg` by content — any section with an accounts host (`accounts.<cloud>.databricks.com`) and an `account_id`, regardless of its name. If there are zero or several such profiles, it asks you to pick one with `--profile`.
 
 ### Help
 

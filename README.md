@@ -41,7 +41,7 @@ alias bricks='sleepybricks'
 | `propagate-file <source_profile> <databricks_path> <profiles>` | Copy a file from one workspace to the others at the same path (overwrites). |
 | `create-workspace-folder <folder_name> <profiles>`            | Create a workspace folder in each workspace (skips existing).              |
 | `snippets <name>`                                             | Print a local cheat sheet: `paths` (path reference) or `workspaces` (your configured workspaces). |
-| `groups-audit`                                                | Audit **account-level** groups and their users (no profile list); `--inactive` shows only likely-departed users. |
+| `groups-audit`                                                | Audit **account-level** groups and their users (no profile list); `--inactive` shows only likely-departed users, `--users <emails>` only specific users. |
 
 Most commands accept `--json` to emit structured output instead of a table (handy for pipelines). (`snippets` prints reference text, so it has no `--json`.)
 

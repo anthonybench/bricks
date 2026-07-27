@@ -57,18 +57,24 @@ def _collectGroups(client: AccountClient) -> list[tuple[object, list]]:
     return collected
 
 
-def _selectUsers(users: list, inactive_only: bool) -> list:
+def _selectUsers(users: list, inactive_only: bool, emails: set[str] | None) -> list:
     """Filter and sort a group's users for display.
 
     Args:
         users: The group's member users.
         inactive_only: When ``True``, keep only inactive users.
+        emails: When provided, keep only users whose email is in this set
+            (compared case-insensitively).
 
     Returns:
-        Users (optionally inactive-only) sorted by email.
+        The selected users, sorted by email.
     """
 
-    selected = [user for user in users if not bool(user.active)] if inactive_only else list(users)
+    selected = list(users)
+    if emails is not None:
+        selected = [user for user in selected if (user.user_name or "").lower() in emails]
+    if inactive_only:
+        selected = [user for user in selected if not bool(user.active)]
     return sorted(selected, key=lambda user: (user.user_name or ""))
 
 
@@ -94,6 +100,11 @@ def register(app: typer.Typer) -> None:
             "--inactive",
             help="Show only inactive users (candidates for removal).",
         ),
+        users: Optional[str] = typer.Option(
+            None,
+            "--users",
+            help="Comma-separated emails; show only these users, and only groups that contain them.",
+        ),
         json_output: bool = typer.Option(False, "--json", help="Emit JSON instead of tables."),
     ) -> None:
         """Audit account-level groups and their users.
@@ -103,11 +114,13 @@ def register(app: typer.Typer) -> None:
         takes no profile list. The account profile is auto-detected from
         ~/.databrickscfg (a section with an accounts host + account_id) unless
         ``--profile`` is given. With ``--inactive`` it shows only inactive users
-        (likely former employees) and skips groups that have none.
+        (likely former employees). With ``--users`` it shows only the given users.
+        Either filter also hides groups left with no matching users.
 
         Args:
             account_profile: Optional account profile to authenticate with.
             inactive: Show only inactive users.
+            users: Optional comma-separated emails to filter to.
             json_output: Emit JSON instead of tables.
 
         Returns:
@@ -115,6 +128,15 @@ def register(app: typer.Typer) -> None:
         """
 
         config = getConfig()
+
+        emails: set[str] | None = None
+        if users is not None:
+            emails = {email.strip().lower() for email in users.split(",") if email.strip()}
+            if not emails:
+                raise typer.BadParameter("--users needs at least one email.")
+
+        # Any active filter hides groups that end up empty; a plain audit shows all.
+        skip_empty = inactive or emails is not None
 
         try:
             profile = resolveAccountProfile(account_profile)
@@ -142,9 +164,9 @@ def register(app: typer.Typer) -> None:
 
         if json_output:
             payload = []
-            for group, users in groups:
-                members = _selectUsers(users, inactive)
-                if inactive and not members:
+            for group, group_users in groups:
+                members = _selectUsers(group_users, inactive, emails)
+                if skip_empty and not members:
                     continue
                 payload.append(
                     {
@@ -163,9 +185,9 @@ def register(app: typer.Typer) -> None:
             return
 
         shown = 0
-        for group, users in groups:
-            members = _selectUsers(users, inactive)
-            if inactive and not members:
+        for group, group_users in groups:
+            members = _selectUsers(group_users, inactive, emails)
+            if skip_empty and not members:
                 continue
             shown += 1
             rows = [
@@ -176,4 +198,9 @@ def register(app: typer.Typer) -> None:
             typer.echo(renderTable(rows, ["Email", "Display Name", "Active"], config.table_style))
 
         if shown == 0:
-            typer.echo("No inactive users found." if inactive else "No account groups found.")
+            if emails is not None:
+                typer.echo("No groups contain the requested users.")
+            elif inactive:
+                typer.echo("No inactive users found.")
+            else:
+                typer.echo("No account groups found.")

@@ -107,6 +107,75 @@ def testGroupsAuditInactiveOnly(env, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "Data" not in result.output  # no inactive members -> skipped
 
 
+def testGroupsAuditFiltersByUsers(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--users keeps only the named users and hides groups without them."""
+
+    writeAccountConfig(env.cfg, ["ACCOUNT"])
+    monkeypatch.setattr(groups_cmd, "getAccountClient", lambda profile: _account())
+
+    result = runner.invoke(app, ["groups-audit", "--users", "bob@corp.com"])
+
+    assert result.exit_code == 0
+    assert "Engineering" in result.output  # contains bob
+    assert "bob@corp.com" in result.output
+    assert "alice@corp.com" not in result.output  # not requested
+    assert "Data" not in result.output  # only alice -> hidden
+
+
+def testGroupsAuditUsersIsCaseInsensitive(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Email matching ignores case."""
+
+    writeAccountConfig(env.cfg, ["ACCOUNT"])
+    monkeypatch.setattr(groups_cmd, "getAccountClient", lambda profile: _account())
+
+    result = runner.invoke(app, ["groups-audit", "--users", "BOB@CORP.COM"])
+
+    assert result.exit_code == 0
+    assert "bob@corp.com" in result.output
+
+
+def testGroupsAuditUsersComposesWithInactive(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--users and --inactive together keep only requested inactive users."""
+
+    writeAccountConfig(env.cfg, ["ACCOUNT"])
+    monkeypatch.setattr(groups_cmd, "getAccountClient", lambda profile: _account())
+
+    result = runner.invoke(
+        app, ["groups-audit", "--users", "alice@corp.com,bob@corp.com", "--inactive"]
+    )
+
+    assert result.exit_code == 0
+    assert "bob@corp.com" in result.output  # requested and inactive
+    assert "alice@corp.com" not in result.output  # requested but active
+    assert "Data" not in result.output  # alice filtered out -> empty -> hidden
+
+
+def testGroupsAuditUsersNoMatch(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """When no group contains the requested users, a clear message is shown."""
+
+    writeAccountConfig(env.cfg, ["ACCOUNT"])
+    monkeypatch.setattr(groups_cmd, "getAccountClient", lambda profile: _account())
+
+    result = runner.invoke(app, ["groups-audit", "--users", "nobody@corp.com"])
+
+    assert result.exit_code == 0
+    assert "No groups contain the requested users." in result.output
+
+
+def testGroupsAuditUsersJson(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--users --json returns only matching groups/users."""
+
+    writeAccountConfig(env.cfg, ["ACCOUNT"])
+    monkeypatch.setattr(groups_cmd, "getAccountClient", lambda profile: _account())
+
+    result = runner.invoke(app, ["groups-audit", "--users", "bob@corp.com", "--json"])
+
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert [g["group"] for g in payload] == ["Engineering"]
+    assert [m["email"] for m in payload[0]["members"]] == ["bob@corp.com"]
+
+
 def testGroupsAuditJson(env, monkeypatch: pytest.MonkeyPatch) -> None:
     """--json emits groups with their member users."""
 
