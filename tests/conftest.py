@@ -54,3 +54,25 @@ def writeDatabricksConfig(cfg_path: Path, profiles: list[str]) -> None:
         for profile in profiles
     ]
     cfg_path.write_text("\n".join(blocks), encoding="utf-8")
+
+
+def writeAccountConfig(cfg_path: Path, names: list[str]) -> None:
+    """Write a ``.databrickscfg`` with the given account-profile sections.
+
+    Each section gets an accounts host and an ``account_id`` so it is recognized
+    as an account profile by content.
+
+    Args:
+        cfg_path: Destination config path.
+        names: Account profile (section) names to define.
+
+    Returns:
+        None.
+    """
+
+    blocks = [
+        f"[{name}]\nhost = https://accounts.cloud.databricks.com\naccount_id = acc-{name}\n"
+        f"client_id = cid-{name}\nclient_secret = secret-{name}\n"
+        for name in names
+    ]
+    cfg_path.write_text("\n".join(blocks), encoding="utf-8")

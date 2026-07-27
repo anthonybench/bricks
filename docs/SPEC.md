@@ -10,8 +10,8 @@ authenticates by reading profiles from `~/.databrickscfg`.
   `DATABRICKS_CONFIG_FILE` env var, which the SDK also honors).
 - Most commands take a `profile_list`: a comma-separated list of profile names
   such as `dev,stg,us`. The exception is `groups-audit`, which is account-scoped
-  and authenticates with an account profile (via `--profile` or default account
-  auth) instead.
+  and uses an account profile — auto-detected by content (an accounts host +
+  `account_id`), or set with `--profile`.
 - If the config file is missing, or any requested profile is absent, the CLI
   exits with a clear, actionable message (it never silently fails to auth).
 
@@ -30,7 +30,7 @@ authenticates by reading profiles from `~/.databrickscfg`.
 | `propagate-file`           | `propagate-file <source_profile> <databricks_path> <profiles>`                        | Reads the file from `source_profile` and writes it to each target at the same path, overwriting; reports created vs overwritten per target. DBFS vs workspace inferred from the path. |
 | `create-workspace-folder`  | `create-workspace-folder <folder_name> <profiles>`                                    | Path is `/`-prefixed if omitted. Existing folders are skipped and reported.        |
 | `snippets`                 | `snippets <name>`                                                                     | Prints a cheat sheet. `paths`: static path reference (no network). `workspaces`: your configured workspaces (display name, profile, URL, cloud from `~/.databrickscfg` + config; region resolved best-effort via a light per-workspace `list-zones` call, `-` when unavailable). Errors with the available topics on an unknown name. |
-| `groups-audit`             | `groups-audit [--inactive] [--profile <p>]`                                           | Account-scoped (no profile list): lists each account group with its member users (email, display name, active) via the account SCIM API. `--inactive` keeps only inactive users and skips groups without any. `--profile` selects an account profile; otherwise default account auth is used. |
+| `groups-audit`             | `groups-audit [--inactive] [--profile <p>]`                                           | Account-scoped (no profile list): lists each account group with its member users (email, display name, active) via the account SCIM API. `--inactive` keeps only inactive users and skips groups without any. The account profile is auto-detected from `~/.databrickscfg` by content (a section with an accounts host + `account_id`, regardless of name); `--profile` overrides, and zero/multiple candidates prompt for `--profile`. |
 
 ## Output
 

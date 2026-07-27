@@ -188,13 +188,21 @@ class _FakeAccountUsers:
     def list(self):
         return iter(self._users)
 
+    def get(self, id: str):
+        return next(user for user in self._users if user.id == id)
+
 
 class _FakeAccountGroups:
     def __init__(self, groups: list[SimpleNamespace]) -> None:
         self._groups = groups
 
     def list(self):
-        return iter(self._groups)
+        # Mirror the real account API: the list endpoint omits members, so the
+        # command must re-fetch each group with get() to see them.
+        return iter(
+            SimpleNamespace(id=group.id, display_name=group.display_name, members=None)
+            for group in self._groups
+        )
 
     def get(self, id: str):
         return next(group for group in self._groups if group.id == id)

@@ -83,6 +83,69 @@ def loadProfileHosts() -> dict[str, str]:
     return {section: parser[section].get("host", "") for section in parser.sections()}
 
 
+def findAccountProfiles() -> list[str]:
+    """Return profile names that look like account-level profiles.
+
+    An account profile is identified by its contents — a host at
+    ``accounts.<cloud>.databricks.com`` and an ``account_id`` — not by its name.
+
+    Returns:
+        The matching profile (section) names, in file order.
+
+    Raises:
+        CredentialError: If the config file does not exist.
+    """
+
+    config_path = getDatabricksConfigPath()
+    if not config_path.exists():
+        raise CredentialError(
+            f"Databricks config not found at {config_path}.\n"
+            "sleepybricks reads profiles from this file.\n"
+            "Create it by running `databricks configure` first."
+        )
+
+    parser = configparser.ConfigParser()
+    parser.read(config_path)
+    return [
+        section
+        for section in parser.sections()
+        if parser[section].get("account_id")
+        and "accounts." in parser[section].get("host", "").lower()
+    ]
+
+
+def resolveAccountProfile(explicit: str | None) -> str:
+    """Resolve which account profile to use.
+
+    Args:
+        explicit: A profile name passed on the command line, or ``None`` to
+            auto-detect.
+
+    Returns:
+        The chosen profile name.
+
+    Raises:
+        CredentialError: If auto-detection finds zero or multiple candidates.
+    """
+
+    if explicit:
+        return explicit
+
+    candidates = findAccountProfiles()
+    if not candidates:
+        raise CredentialError(
+            f"No account profile found in {getDatabricksConfigPath()}.\n"
+            "Add a profile whose host is accounts.<cloud>.databricks.com with an "
+            "account_id, or pass one explicitly with --profile."
+        )
+    if len(candidates) > 1:
+        raise CredentialError(
+            f"Multiple account profiles found: {', '.join(candidates)}.\n"
+            "Choose one with --profile."
+        )
+    return candidates[0]
+
+
 def parseProfileList(profile_list: str) -> list[str]:
     """Parse a comma-separated profile list into a clean list of names.
 

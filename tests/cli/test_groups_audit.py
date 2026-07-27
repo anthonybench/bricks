@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 
 import sleepybricks.cli.commands.groups_audit as groups_cmd
 from sleepybricks.main import app
+from tests.conftest import writeAccountConfig
 from tests.fakes import FakeAccountClient, accountGroup, accountUser
 
 runner = CliRunner()
@@ -26,14 +27,22 @@ def _account() -> FakeAccountClient:
     return FakeAccountClient(users=users, groups=groups)
 
 
-def testGroupsAuditListsPerGroup(env, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each group is listed with its users (email, display name, active)."""
+def testGroupsAuditAutoDetectsAccountProfile(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With one account profile in config, it is auto-detected (no --profile)."""
 
-    monkeypatch.setattr(groups_cmd, "getAccountClient", lambda profile: _account())
+    writeAccountConfig(env.cfg, ["ACCOUNT"])
+    captured: list[str] = []
+
+    def _client(profile: str) -> FakeAccountClient:
+        captured.append(profile)
+        return _account()
+
+    monkeypatch.setattr(groups_cmd, "getAccountClient", _client)
 
     result = runner.invoke(app, ["groups-audit"])
 
     assert result.exit_code == 0
+    assert captured == ["ACCOUNT"]  # detected by content, whatever the name
     assert "Engineering" in result.output
     assert "Data" in result.output
     assert "alice@corp.com" in result.output
@@ -41,9 +50,50 @@ def testGroupsAuditListsPerGroup(env, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "True" in result.output and "False" in result.output
 
 
+def testGroupsAuditErrorsWhenNoAccountProfile(env) -> None:
+    """No account profile (and no --profile) exits 1 with guidance."""
+
+    writeAccountConfig(env.cfg, [])  # empty file: no account profiles
+
+    result = runner.invoke(app, ["groups-audit"])
+
+    assert result.exit_code == 1
+    assert "No account profile" in result.output
+
+
+def testGroupsAuditErrorsWhenMultipleAccountProfiles(env) -> None:
+    """Several account profiles require an explicit --profile."""
+
+    writeAccountConfig(env.cfg, ["ACCOUNT", "ACCOUNT2"])
+
+    result = runner.invoke(app, ["groups-audit"])
+
+    assert result.exit_code == 1
+    assert "Multiple account profiles" in result.output
+
+
+def testGroupsAuditExplicitProfileBypassesDetection(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An explicit --profile is used even when auto-detection would find none."""
+
+    writeAccountConfig(env.cfg, [])  # nothing to auto-detect
+    captured: list[str] = []
+
+    def _client(profile: str) -> FakeAccountClient:
+        captured.append(profile)
+        return _account()
+
+    monkeypatch.setattr(groups_cmd, "getAccountClient", _client)
+
+    result = runner.invoke(app, ["groups-audit", "--profile", "my_account"])
+
+    assert result.exit_code == 0
+    assert captured == ["my_account"]
+
+
 def testGroupsAuditInactiveOnly(env, monkeypatch: pytest.MonkeyPatch) -> None:
     """--inactive keeps only inactive users and skips groups without any."""
 
+    writeAccountConfig(env.cfg, ["ACCOUNT"])
     monkeypatch.setattr(groups_cmd, "getAccountClient", lambda profile: _account())
 
     result = runner.invoke(app, ["groups-audit", "--inactive"])
@@ -58,6 +108,7 @@ def testGroupsAuditInactiveOnly(env, monkeypatch: pytest.MonkeyPatch) -> None:
 def testGroupsAuditJson(env, monkeypatch: pytest.MonkeyPatch) -> None:
     """--json emits groups with their member users."""
 
+    writeAccountConfig(env.cfg, ["ACCOUNT"])
     monkeypatch.setattr(groups_cmd, "getAccountClient", lambda profile: _account())
 
     result = runner.invoke(app, ["groups-audit", "--json"])
@@ -72,6 +123,7 @@ def testGroupsAuditJson(env, monkeypatch: pytest.MonkeyPatch) -> None:
 def testGroupsAuditInactiveJsonSkipsEmptyGroups(env, monkeypatch: pytest.MonkeyPatch) -> None:
     """--inactive --json only includes groups that have inactive users."""
 
+    writeAccountConfig(env.cfg, ["ACCOUNT"])
     monkeypatch.setattr(groups_cmd, "getAccountClient", lambda profile: _account())
 
     result = runner.invoke(app, ["groups-audit", "--inactive", "--json"])
@@ -83,7 +135,9 @@ def testGroupsAuditInactiveJsonSkipsEmptyGroups(env, monkeypatch: pytest.MonkeyP
 
 
 def testGroupsAuditGracefulOnAccountError(env, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A failure to reach the account API exits 1 with guidance."""
+    """A failure to reach the account API (after resolution) exits 1 with guidance."""
+
+    writeAccountConfig(env.cfg, ["ACCOUNT"])
 
     def _boom(profile):
         raise RuntimeError("no account creds")
@@ -93,4 +147,4 @@ def testGroupsAuditGracefulOnAccountError(env, monkeypatch: pytest.MonkeyPatch) 
     result = runner.invoke(app, ["groups-audit"])
 
     assert result.exit_code == 1
-    assert "account" in result.output.lower()
+    assert "Failed to query the account API" in result.output

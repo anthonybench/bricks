@@ -153,7 +153,7 @@ sleepybricks groups-audit --inactive            # only likely-departed users
 sleepybricks groups-audit --profile my_account  # pick an account profile
 ```
 
-Account-scoped, so it takes **no** profile list. It prints a table per account group (email, display name, active). `--inactive` keeps only inactive users — likely former employees who should be removed — and skips groups that have none. Authentication uses an account-level profile (host `accounts.<cloud>.databricks.com` with an `account_id`), chosen via `--profile` or your default account auth.
+Account-scoped, so it takes **no** profile list. It prints a table per account group (email, display name, active). `--inactive` keeps only inactive users — likely former employees who should be removed — and skips groups that have none. The account profile is **auto-detected** from `~/.databrickscfg` by content — any section with an accounts host (`accounts.<cloud>.databricks.com`) and an `account_id`, regardless of its name. If there are zero or several such profiles, it asks you to pick one with `--profile`.
 
 ### Help
 

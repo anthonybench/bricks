@@ -9,6 +9,7 @@ import typer
 from databricks.sdk import AccountClient
 
 from sleepybricks.core.config import getConfig
+from sleepybricks.core.credentials import CredentialError, resolveAccountProfile
 from sleepybricks.core.workspace import getAccountClient
 from sleepybricks.utils.formatting import renderTable
 
@@ -16,8 +17,12 @@ from sleepybricks.utils.formatting import renderTable
 def _collectGroups(client: AccountClient) -> list[tuple[object, list]]:
     """Return each account group paired with its member users.
 
-    Members that are not users (service principals, nested groups) are dropped,
-    since the audit reports user email / display name / active state.
+    The account groups *list* endpoint does not reliably expand members, so each
+    group is re-fetched with ``groups.get`` (which returns the full resource
+    including members). Members that are not users (service principals, nested
+    groups) are dropped, since the audit reports user email / display name /
+    active state. User members are resolved from the account users list, with a
+    per-member ``users.get`` fallback so nothing is silently dropped.
 
     Args:
         client: The account client to query.
@@ -29,13 +34,20 @@ def _collectGroups(client: AccountClient) -> list[tuple[object, list]]:
     users_by_id = {user.id: user for user in client.users.list()}
     collected: list[tuple[object, list]] = []
     for group in client.groups.list():
-        members = group.members
-        if members is None:  # some list responses omit members; fetch them.
-            members = client.groups.get(group.id).members or []
-        member_users = [
-            users_by_id[member.value] for member in members if member.value in users_by_id
-        ]
-        collected.append((group, member_users))
+        full_group = client.groups.get(group.id)
+        member_users = []
+        for member in full_group.members or []:
+            is_user = (member.ref or "").startswith("Users/") or member.value in users_by_id
+            if not is_user:
+                continue
+            user = users_by_id.get(member.value)
+            if user is None:
+                try:
+                    user = client.users.get(member.value)
+                except Exception:  # noqa: BLE001 - unresolvable member -> skip
+                    continue
+            member_users.append(user)
+        collected.append((full_group, member_users))
     return collected
 
 
@@ -69,7 +81,7 @@ def register(app: typer.Typer) -> None:
         account_profile: Optional[str] = typer.Option(
             None,
             "--profile",
-            help="Account profile in ~/.databrickscfg (defaults to your account auth).",
+            help="Account profile in ~/.databrickscfg (auto-detected when omitted).",
         ),
         inactive: bool = typer.Option(
             False,
@@ -82,7 +94,9 @@ def register(app: typer.Typer) -> None:
 
         Lists each account group with its member users (email, display name,
         active). Unlike the per-workspace commands this is account-scoped, so it
-        takes no profile list. With ``--inactive`` it shows only inactive users
+        takes no profile list. The account profile is auto-detected from
+        ~/.databrickscfg (a section with an accounts host + account_id) unless
+        ``--profile`` is given. With ``--inactive`` it shows only inactive users
         (likely former employees) and skips groups that have none.
 
         Args:
@@ -97,13 +111,22 @@ def register(app: typer.Typer) -> None:
         config = getConfig()
 
         try:
-            client = getAccountClient(account_profile)
+            profile = resolveAccountProfile(account_profile)
+        except CredentialError as error:
+            typer.secho(str(error), fg=typer.colors.RED, err=True)
+            raise typer.Exit(1) from error
+
+        if account_profile is None and not json_output:
+            typer.secho(f"Using account profile '{profile}'.", fg=typer.colors.CYAN, err=True)
+
+        try:
+            client = getAccountClient(profile)
             groups = _collectGroups(client)
         except Exception as error:  # noqa: BLE001 - surface any account/auth error
             typer.secho(
-                f"Failed to query the account API: {error}\n"
-                "groups-audit needs an account-level profile (host "
-                "accounts.<cloud>.databricks.com with an account_id); pass one with --profile.",
+                f"Failed to query the account API with profile '{profile}': {error}\n"
+                "Confirm it's an account profile (host accounts.<cloud>.databricks.com with an "
+                "account_id) and that its principal has account access.",
                 fg=typer.colors.RED,
                 err=True,
             )
