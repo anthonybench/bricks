@@ -15,6 +15,21 @@ from sleepybricks.utils.formatting import emitRows
 # lands in shell history or the process list (``ps``).
 SECRET_ENV_VAR = "SLEEPYBRICKS_SECRET_STAGE"
 
+# Explicit command help so the env-var requirement is front and center (and the
+# raw docstring's Args/Returns block isn't shown in --help).
+WRITE_SECRET_HELP = f"""Write a secret into an existing scope across one or more workspaces.
+
+The secret VALUE is not passed on the command line — it is read from the
+${SECRET_ENV_VAR} environment variable, so it never lands in your shell history
+or process listings. Set it first, then run write-secret, e.g.:
+
+\b
+  export {SECRET_ENV_VAR}='my-secret-value'
+  sleepybricks write-secret my_scope my_key dev,stg
+
+The scope must already exist; if it does not, the matching create-scope command
+is suggested."""
+
 
 def _scopeExists(client: WorkspaceClient, scope_name: str) -> bool:
     """Return whether a secret scope exists in the workspace.
@@ -103,11 +118,12 @@ def register(app: typer.Typer) -> None:
         None.
     """
 
-    @app.command("write-secret")
+    @app.command("write-secret", help=WRITE_SECRET_HELP)
     def writeSecret(
         parts: list[str] = typer.Argument(
             ...,
-            help="<scope> <key> <profiles>  OR  <scope>.<key> <profiles>",
+            help=f"<scope> <key> <profiles>  OR  <scope>.<key> <profiles>  "
+            f"(value comes from ${SECRET_ENV_VAR})",
         ),
         json_output: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
     ) -> None:
@@ -116,7 +132,7 @@ def register(app: typer.Typer) -> None:
         The secret value is read from the ``SLEEPYBRICKS_SECRET_STAGE``
         environment variable (never the command line). The scope must already
         exist; if it does not, the relevant ``create-scope`` command is
-        suggested.
+        suggested. See :data:`WRITE_SECRET_HELP` for the user-facing help text.
 
         Args:
             parts: Positional arguments in one of the two supported forms.
