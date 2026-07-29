@@ -37,7 +37,7 @@ alias bricks='sleepybricks'
 | `pull-repo <repo_name> <profiles>`                            | Pull the latest commit for a git repo in each workspace.                   |
 | `run-job <job_name> <profiles>`                               | Trigger a job by exact name in each workspace (skips if the name is not unique). |
 | `update-clusters <profiles>`                                  | Ensure a pinned, latest-LTS personal cluster exists in each workspace.     |
-| `put-file <local_path> <databricks_path> <profiles>`          | Upload a local file/notebook to each workspace (workspace or DBFS path).   |
+| `put-file <local_path> <databricks_path> <profiles>`          | Upload a local file/notebook to each workspace (notebook source is imported as a notebook). |
 | `propagate-file <source_profile> <databricks_path> <profiles>` | Copy a file from one workspace to the others at the same path (overwrites). |
 | `create-workspace-folder <folder_name> <profiles>`            | Create a workspace folder in each workspace (skips existing).              |
 | `snippets <name>`                                             | Print a local cheat sheet: `paths` (path reference) or `workspaces` (your configured workspaces). |

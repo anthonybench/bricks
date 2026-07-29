@@ -31,6 +31,7 @@ class _FakeWorkspace:
         self._contents = dict(contents)
         self.made: list[str] = []
         self.uploaded: list[tuple[str, bool]] = []
+        self.upload_formats: list[tuple[str, object, object]] = []
 
     def get_status(self, path: str):
         if path in self._existing or path in self._contents:
@@ -43,6 +44,7 @@ class _FakeWorkspace:
 
     def upload(self, path: str, content, *, format=None, language=None, overwrite: bool = False):
         self.uploaded.append((path, overwrite))
+        self.upload_formats.append((path, format, language))
 
     def download(self, path: str, *, format=None):
         if path not in self._contents:

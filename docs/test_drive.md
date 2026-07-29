@@ -113,7 +113,7 @@ sleepybricks put-file ./setup.py /Users/me@co.com/setup.py "dev,stg"   # workspa
 sleepybricks put-file ./data.csv /FileStore/tmp/data.csv "dev,stg"     # DBFS / filestore
 ```
 
-Uploads a local file to the same destination path in each workspace. The destination API is chosen automatically: paths under `dbfs:/`, `/dbfs/`, or `/FileStore` go to DBFS; everything else goes to the workspace object tree. Existing files are overwritten.
+Uploads a local file to the same destination path in each workspace. The destination API is chosen automatically: paths under `dbfs:/`, `/dbfs/`, or `/FileStore` go to DBFS; everything else goes to the workspace object tree. Notebook source files (`.py`, `.sql`, `.scala`, `.r`, `.ipynb`) sent to a workspace path are imported as **notebooks** (not plain files); anything else is stored as-is. Existing files are overwritten.
 
 ### `propagate-file` — copy a file between workspaces
 

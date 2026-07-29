@@ -4,11 +4,21 @@ from __future__ import annotations
 
 import time
 from io import BytesIO
+from pathlib import PurePosixPath
 
 from databricks.sdk import AccountClient, WorkspaceClient
 from databricks.sdk.errors import NotFound
 from databricks.sdk.service.sql import StatementResponse, StatementState
-from databricks.sdk.service.workspace import ImportFormat
+from databricks.sdk.service.workspace import ImportFormat, Language
+
+# Local file extensions that databricks imports as notebooks, and the notebook
+# language to import them as. ``.ipynb`` is handled separately (JUPYTER format).
+_NOTEBOOK_LANGUAGES = {
+    ".py": Language.PYTHON,
+    ".sql": Language.SQL,
+    ".scala": Language.SCALA,
+    ".r": Language.R,
+}
 
 # Terminal statement states; anything else means the query is still in flight.
 _TERMINAL_STATES = {
@@ -116,13 +126,68 @@ def downloadFile(client: WorkspaceClient, databricks_path: str) -> bytes:
     return stream.read()
 
 
-def uploadFile(client: WorkspaceClient, databricks_path: str, content: bytes) -> None:
+def _workspaceImportSpec(source_name: str | None) -> tuple[ImportFormat, Language | None]:
+    """Choose the workspace import format/language for a source file name.
+
+    Notebook source extensions are imported as notebooks (SOURCE + language, or
+    JUPYTER for ``.ipynb``) so they land as real notebooks rather than plain
+    workspace files. Anything else uses AUTO, which databricks stores as a file.
+
+    Args:
+        source_name: The local file name (with extension), or ``None`` when the
+            source extension is unknown.
+
+    Returns:
+        A tuple of (import format, language). Language is ``None`` unless a
+        specific notebook language applies.
+    """
+
+    suffix = PurePosixPath(source_name).suffix.lower() if source_name else ""
+    if suffix == ".ipynb":
+        return ImportFormat.JUPYTER, None
+    language = _NOTEBOOK_LANGUAGES.get(suffix)
+    if language is not None:
+        return ImportFormat.SOURCE, language
+    return ImportFormat.AUTO, None
+
+
+def uploadKind(databricks_path: str, source_name: str | None) -> str:
+    """Describe how a file will land, for status output.
+
+    Args:
+        databricks_path: The destination path.
+        source_name: The local file name (with extension), or ``None``.
+
+    Returns:
+        ``"dbfs"``, ``"notebook"``, or ``"workspace"``.
+    """
+
+    if isDbfsPath(databricks_path):
+        return "dbfs"
+    import_format, _ = _workspaceImportSpec(source_name)
+    return "workspace" if import_format == ImportFormat.AUTO else "notebook"
+
+
+def uploadFile(
+    client: WorkspaceClient,
+    databricks_path: str,
+    content: bytes,
+    *,
+    source_name: str | None = None,
+) -> None:
     """Upload (overwriting) file contents to a databricks path.
+
+    For workspace destinations the import format is derived from ``source_name``:
+    notebook source files (``.py``/``.sql``/``.scala``/``.r``/``.ipynb``) are
+    imported as notebooks; everything else (and any DBFS path) is written as a
+    plain file.
 
     Args:
         client: The workspace client to write to.
         databricks_path: The destination path (DBFS or workspace).
         content: The bytes to write.
+        source_name: The local file name (with extension) used to detect
+            notebooks. When ``None``, workspace uploads use AUTO.
 
     Returns:
         None.
@@ -130,10 +195,16 @@ def uploadFile(client: WorkspaceClient, databricks_path: str, content: bytes) ->
 
     if isDbfsPath(databricks_path):
         client.dbfs.upload(databricks_path, BytesIO(content), overwrite=True)
-    else:
-        client.workspace.upload(
-            databricks_path, BytesIO(content), format=ImportFormat.AUTO, overwrite=True
-        )
+        return
+
+    import_format, language = _workspaceImportSpec(source_name)
+    client.workspace.upload(
+        databricks_path,
+        BytesIO(content),
+        format=import_format,
+        language=language,
+        overwrite=True,
+    )
 
 
 def findWarehouseId(client: WorkspaceClient, warehouse_name: str) -> str | None:

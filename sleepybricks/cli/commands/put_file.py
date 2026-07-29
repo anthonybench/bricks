@@ -7,7 +7,7 @@ from pathlib import Path
 import typer
 
 from sleepybricks.cli.runtime import bootstrap
-from sleepybricks.core.workspace import getClient, isDbfsPath, uploadFile
+from sleepybricks.core.workspace import getClient, uploadFile, uploadKind
 from sleepybricks.utils.formatting import emitRows
 
 
@@ -38,7 +38,9 @@ def register(app: typer.Typer) -> None:
 
         The destination may be a DBFS/filestore path (``dbfs:/``, ``/dbfs/``,
         ``/FileStore``) or a workspace path (``/Users``, ``/Shared``, ...); the
-        right API is chosen automatically. Existing files are overwritten.
+        right API is chosen automatically. Notebook source files
+        (``.py``/``.sql``/``.scala``/``.r``/``.ipynb``) sent to a workspace path
+        are imported as notebooks, not plain files. Existing files are overwritten.
 
         Args:
             local_path: The local file to upload.
@@ -52,12 +54,12 @@ def register(app: typer.Typer) -> None:
 
         config, profiles = bootstrap(profile_list)
         data = local_path.read_bytes()
-        kind = "dbfs" if isDbfsPath(databricks_path) else "workspace"
+        kind = uploadKind(databricks_path, local_path.name)
 
         rows: list[list[str]] = []
         for profile in profiles:
             try:
-                uploadFile(getClient(profile), databricks_path, data)
+                uploadFile(getClient(profile), databricks_path, data, source_name=local_path.name)
                 rows.append([profile, databricks_path, f"✅ uploaded → {kind}"])
             except Exception as error:  # noqa: BLE001 - surface any SDK/auth error per profile
                 rows.append([profile, databricks_path, f"⚠️ error: {error}"])
