@@ -3,18 +3,30 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import typer
+from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.sql import StatementResponse, StatementState
 
 from sleepybricks.cli.runtime import bootstrap
 from sleepybricks.core.config import AppConfig
-from sleepybricks.core.workspace import findWarehouseId, getClient, runStatement
+from sleepybricks.core.credentials import loadProfileHosts
+from sleepybricks.core.workspace import (
+    findWarehouseId,
+    getClient,
+    getServicePrincipalClient,
+    runStatement,
+)
 from sleepybricks.utils.exporting import resolveCsvPath, writeCsvRows
 from sleepybricks.utils.formatting import renderTable
+
+# When running --as-sp, the service principal's OAuth client secret is read from
+# here rather than the command line, so it never lands in shell history or `ps`.
+SP_SECRET_ENV_VAR = "SLEEPYBRICKS_SP_SECRET"
 
 
 @dataclass
@@ -77,13 +89,20 @@ def _extractRows(response: StatementResponse) -> tuple[list[str], list[list]]:
     return columns, [list(row) for row in data]
 
 
-def _runForProfiles(profiles: list[str], config: AppConfig, statement: str) -> list[_ProfileResult]:
+def _runForProfiles(
+    profiles: list[str],
+    config: AppConfig,
+    statement: str,
+    client_factory: Callable[[str], WorkspaceClient],
+) -> list[_ProfileResult]:
     """Execute the statement in each workspace, capturing per-profile failures.
 
     Args:
         profiles: The validated profile names.
         config: Application configuration.
         statement: The SQL text to run.
+        client_factory: Builds the workspace client for a profile (the default
+            uses your profile identity; ``--as-sp`` swaps in a service principal).
 
     Returns:
         One :class:`_ProfileResult` per profile, in order.
@@ -93,7 +112,7 @@ def _runForProfiles(profiles: list[str], config: AppConfig, statement: str) -> l
     for profile in profiles:
         warehouse_name = config.warehouseNameFor(profile)
         try:
-            client = getClient(profile)
+            client = client_factory(profile)
             warehouse_id = findWarehouseId(client, warehouse_name)
             if warehouse_id is None:
                 results.append(
@@ -294,12 +313,21 @@ def register(app: typer.Typer) -> None:
         sum_column: Optional[str] = typer.Option(
             None, "--sum", help="Sum this column per workspace and show a grand total."
         ),
+        as_sp: Optional[str] = typer.Option(
+            None,
+            "--as-sp",
+            help=f"Run as this service principal (application id); OAuth secret read "
+            f"from ${SP_SECRET_ENV_VAR}.",
+        ),
         json_output: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
     ) -> None:
         """Execute a SQL statement across one or more workspaces.
 
         Requires a serverless SQL warehouse (resolved from the configured
-        ``bricks_serverless_warehouse_name``) in each target workspace.
+        ``bricks_serverless_warehouse_name``) in each target workspace. By default
+        the query runs as your profile identity; with ``--as-sp <application_id>``
+        it runs as that service principal (OAuth M2M), reading the client secret
+        from ``$SLEEPYBRICKS_SP_SECRET``.
 
         Args:
             profile_list: Comma-separated list of profiles to run against.
@@ -309,6 +337,7 @@ def register(app: typer.Typer) -> None:
                 leading ``profile`` column.
             sum_column: Optional column to sum per workspace and in total,
                 instead of printing rows.
+            as_sp: Optional service principal application id to run as.
             json_output: Emit JSON instead of a table.
 
         Returns:
@@ -321,7 +350,24 @@ def register(app: typer.Typer) -> None:
         config, profiles = bootstrap(profile_list)
         statement = _resolveStatement(sql_file, sql_string)
 
-        results = _runForProfiles(profiles, config, statement)
+        client_factory: Callable[[str], WorkspaceClient] = getClient
+        if as_sp is not None:
+            secret = os.getenv(SP_SECRET_ENV_VAR)
+            if not secret:
+                typer.secho(
+                    f"--as-sp requires the service principal's OAuth secret in "
+                    f"${SP_SECRET_ENV_VAR} (it is not read from the command line).\n"
+                    f"  export {SP_SECRET_ENV_VAR}='<client-secret>'",
+                    fg=typer.colors.RED,
+                    err=True,
+                )
+                raise typer.Exit(1)
+            hosts = loadProfileHosts()
+
+            def client_factory(profile: str) -> WorkspaceClient:  # noqa: F811 - SP override
+                return getServicePrincipalClient(hosts[profile], as_sp, secret)
+
+        results = _runForProfiles(profiles, config, statement, client_factory)
 
         if sum_column is not None:
             _emitSum(results, sum_column, config, json_output)

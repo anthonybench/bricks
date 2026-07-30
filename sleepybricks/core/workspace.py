@@ -45,6 +45,31 @@ def getClient(profile: str) -> WorkspaceClient:
     return WorkspaceClient(profile=profile)
 
 
+def getServicePrincipalClient(
+    host: str, application_id: str, client_secret: str
+) -> WorkspaceClient:
+    """Build a workspace client authenticated as a service principal (OAuth M2M).
+
+    Operations run under the service principal rather than the profile's user, so
+    e.g. SQL statements execute as that principal.
+
+    Args:
+        host: The workspace host URL (taken from the profile).
+        application_id: The service principal's OAuth client id (application id).
+        client_secret: The service principal's OAuth client secret.
+
+    Returns:
+        A workspace client authenticated as the service principal.
+    """
+
+    return WorkspaceClient(
+        host=host,
+        client_id=application_id,
+        client_secret=client_secret,
+        auth_type="oauth-m2m",
+    )
+
+
 def getAccountClient(profile: str | None = None) -> AccountClient:
     """Build an account-level client for account-scoped operations.
 

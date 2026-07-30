@@ -12,7 +12,7 @@ from databricks.sdk.service.sql import StatementState
 from typer.testing import CliRunner
 
 import sleepybricks.cli.commands.sql as sql_cmd
-from sleepybricks.cli.commands.sql import _resolveStatement
+from sleepybricks.cli.commands.sql import SP_SECRET_ENV_VAR, _resolveStatement
 from sleepybricks.main import app
 from tests.conftest import writeDatabricksConfig
 
@@ -158,6 +158,47 @@ def testSqlOutWritesCsvAndAppendsExtension(
     assert lines[0] == "profile,a,b"
     assert lines[1] == "dev,1,2"
     assert lines[2] == "dev,3,4"
+
+
+def testSqlAsSpRequiresSecret(env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """--as-sp without the OAuth secret env var exits 1 with guidance."""
+
+    writeDatabricksConfig(env.cfg, ["dev"])
+    monkeypatch.delenv(SP_SECRET_ENV_VAR, raising=False)
+
+    result = runner.invoke(app, ["sql", "-s", "select 1", "dev", "--as-sp", "app-123"])
+
+    assert result.exit_code == 1
+    assert SP_SECRET_ENV_VAR in result.output
+
+
+def testSqlAsSpRunsAsServicePrincipal(
+    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """--as-sp authenticates with the SP's app id + env secret against the profile host."""
+
+    writeDatabricksConfig(env.cfg, ["dev"])
+    monkeypatch.setenv(SP_SECRET_ENV_VAR, "topsecret")
+
+    captured: dict[str, str] = {}
+
+    def _fakeSp(host: str, application_id: str, client_secret: str):
+        captured.update(host=host, app=application_id, secret=client_secret)
+        return SimpleNamespace(name="dev")
+
+    monkeypatch.setattr(sql_cmd, "getServicePrincipalClient", _fakeSp)
+    monkeypatch.setattr(sql_cmd, "findWarehouseId", lambda client, name: "wh-1")
+    monkeypatch.setattr(
+        sql_cmd, "runStatement", lambda client, stmt, wid: _stmtResponse(["x"], [["1"]])
+    )
+
+    result = runner.invoke(app, ["sql", "-s", "select x", "dev", "--as-sp", "app-123", "--json"])
+
+    assert result.exit_code == 0
+    assert captured["app"] == "app-123"
+    assert captured["secret"] == "topsecret"
+    assert "dev.example.cloud.databricks.com" in captured["host"]  # from the profile
+    assert json.loads(result.output) == [{"workspace": "dev", "columns": ["x"], "rows": [["1"]]}]
 
 
 def testSqlOutAndSumAreMutuallyExclusive(env: SimpleNamespace) -> None:

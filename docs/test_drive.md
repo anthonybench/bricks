@@ -54,6 +54,8 @@ sleepybricks sql -s "select * from my_tbl" "dev,stg,us"
 sleepybricks sql -f ./queries/audit.sql "dev,stg"
 sleepybricks sql -s "select revenue from sales" "dev,stg" --sum revenue   # per-workspace + grand total
 sleepybricks sql -f ./queries/audit.sql "dev,stg" --out ./audit           # writes ./audit.csv
+export SLEEPYBRICKS_SP_SECRET='<client-secret>'
+sleepybricks sql -s "select 1" "dev,stg" --as-sp 390ecd65-...             # run as a service principal
 ```
 
 Exactly one of `-s/--string` or `-f/--file` is required; `-f` requires a `.sql` extension. SQL needs a serverless SQL warehouse in each workspace, resolved from the configured `bricks_serverless_warehouse_name` (see Configuration).
@@ -61,6 +63,7 @@ Exactly one of `-s/--string` or `-f/--file` is required; `-f` requires a `.sql` 
 - `--out <path>` writes all workspaces' rows to one CSV with a leading `profile` column. The `.csv` extension is enforced (`audit` → `audit.csv`, `audit.txt` → `audit.txt.csv`).
 - `--sum <column>` prints each workspace's numeric sum of the column plus a grand total, instead of the rows.
 - `--out` and `--sum` are mutually exclusive.
+- `--as-sp <application_id>` runs the query as that service principal (OAuth M2M) rather than your profile identity — useful when the SP owns the objects. The OAuth client secret is read from `$SLEEPYBRICKS_SP_SECRET` (not the command line); it authenticates against each profile's host.
 
 ### `write-secret` — write a secret into a scope
 
