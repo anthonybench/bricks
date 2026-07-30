@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from databricks.sdk import AccountClient, WorkspaceClient
 from databricks.sdk.errors import NotFound
 from databricks.sdk.service.sql import StatementResponse, StatementState
-from databricks.sdk.service.workspace import ImportFormat, Language
+from databricks.sdk.service.workspace import ExportFormat, ImportFormat, Language, ObjectType
 
 # Local file extensions that databricks imports as notebooks, and the notebook
 # language to import them as. ``.ipynb`` is handled separately (JUPYTER format).
@@ -126,6 +126,37 @@ def downloadFile(client: WorkspaceClient, databricks_path: str) -> bytes:
     return stream.read()
 
 
+def readForCopy(
+    client: WorkspaceClient, databricks_path: str
+) -> tuple[bytes, ImportFormat | None, Language | None]:
+    """Read an object for copying elsewhere, classifying it as notebook or file.
+
+    Workspace paths carry no extension, so the source object's own type/language
+    (via ``get_status``) decides how it should be re-imported: a notebook is read
+    as SOURCE and tagged for SOURCE import with its language (so it lands as a
+    notebook, not a file); anything else (or any DBFS path) is read raw for an
+    AUTO import.
+
+    Args:
+        client: The workspace client to read from.
+        databricks_path: The source path (DBFS or workspace).
+
+    Returns:
+        A tuple of (content, import format, language). ``import_format`` is
+        ``None`` for DBFS paths (where it doesn't apply).
+    """
+
+    if isDbfsPath(databricks_path):
+        return client.dbfs.download(databricks_path).read(), None, None
+
+    info = client.workspace.get_status(databricks_path)
+    if info.object_type == ObjectType.NOTEBOOK:
+        content = client.workspace.download(databricks_path, format=ExportFormat.SOURCE).read()
+        return content, ImportFormat.SOURCE, info.language
+
+    return client.workspace.download(databricks_path).read(), ImportFormat.AUTO, None
+
+
 def _workspaceImportSpec(source_name: str | None) -> tuple[ImportFormat, Language | None]:
     """Choose the workspace import format/language for a source file name.
 
@@ -174,20 +205,25 @@ def uploadFile(
     content: bytes,
     *,
     source_name: str | None = None,
+    import_format: ImportFormat | None = None,
+    language: Language | None = None,
 ) -> None:
     """Upload (overwriting) file contents to a databricks path.
 
-    For workspace destinations the import format is derived from ``source_name``:
-    notebook source files (``.py``/``.sql``/``.scala``/``.r``/``.ipynb``) are
-    imported as notebooks; everything else (and any DBFS path) is written as a
-    plain file.
+    For workspace destinations the import format/language can be given
+    explicitly (e.g. from :func:`readForCopy` when propagating a notebook);
+    otherwise it is derived from ``source_name`` — notebook source files
+    (``.py``/``.sql``/``.scala``/``.r``/``.ipynb``) are imported as notebooks and
+    everything else (and any DBFS path) is written as a plain file.
 
     Args:
         client: The workspace client to write to.
         databricks_path: The destination path (DBFS or workspace).
         content: The bytes to write.
         source_name: The local file name (with extension) used to detect
-            notebooks. When ``None``, workspace uploads use AUTO.
+            notebooks when ``import_format`` isn't given.
+        import_format: Explicit workspace import format (overrides detection).
+        language: Explicit notebook language, used with ``import_format``.
 
     Returns:
         None.
@@ -197,7 +233,8 @@ def uploadFile(
         client.dbfs.upload(databricks_path, BytesIO(content), overwrite=True)
         return
 
-    import_format, language = _workspaceImportSpec(source_name)
+    if import_format is None:
+        import_format, language = _workspaceImportSpec(source_name)
     client.workspace.upload(
         databricks_path,
         BytesIO(content),

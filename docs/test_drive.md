@@ -121,7 +121,7 @@ Uploads a local file to the same destination path in each workspace. The destina
 sleepybricks propagate-file dev /Users/me@co.com/my_notebook "qa,stg"
 ```
 
-Reads the file at the given path from the **source** workspace (`dev` here) and writes it to each target (`qa`, `stg`) at the same path, overwriting when it already exists. Each target reports whether the file was **created** or **overwritten**. Like `put-file`, DBFS vs workspace is inferred from the path. If the source file can't be read, nothing is written and the command exits non-zero.
+Reads the object at the given path from the **source** workspace (`dev` here) and writes it to each target (`qa`, `stg`) at the same path, overwriting when it already exists. Each target reports whether it was **created** or **overwritten**. DBFS vs workspace is inferred from the path, and a notebook source is re-imported as a **notebook** (its type/language is read from the source object, so it doesn't land as a plain file). If the source can't be read, nothing is written and the command exits non-zero.
 
 ### `create-workspace-folder` — make a workspace folder
 

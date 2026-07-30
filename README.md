@@ -38,7 +38,7 @@ alias bricks='sleepybricks'
 | `run-job <job_name> <profiles>`                               | Trigger a job by exact name in each workspace (skips if the name is not unique). |
 | `update-clusters <profiles>`                                  | Ensure a pinned, latest-LTS personal cluster exists in each workspace.     |
 | `put-file <local_path> <databricks_path> <profiles>`          | Upload a local file/notebook to each workspace (notebook source is imported as a notebook). |
-| `propagate-file <source_profile> <databricks_path> <profiles>` | Copy a file from one workspace to the others at the same path (overwrites). |
+| `propagate-file <source_profile> <databricks_path> <profiles>` | Copy a file/notebook from one workspace to the others at the same path (overwrites; notebooks stay notebooks). |
 | `create-workspace-folder <folder_name> <profiles>`            | Create a workspace folder in each workspace (skips existing).              |
 | `snippets <name>`                                             | Print a local cheat sheet: `paths` (path reference) or `workspaces` (your configured workspaces). |
 | `groups-audit`                                                | Audit **account-level** groups and their users (no profile list); `--inactive` shows only likely-departed users, `--users <emails>` only specific users. |

@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from databricks.sdk.service.workspace import ImportFormat, Language
 from typer.testing import CliRunner
 
 import sleepybricks.cli.commands.propagate_file as propagate_cmd
@@ -15,6 +16,37 @@ from tests.fakes import FakeClient
 runner = CliRunner()
 
 PATH = "/Users/dingus@bingus.com/my_notebook"
+
+
+def testPropagateNotebookImportsAsNotebook(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A notebook source is written to targets as a notebook (SOURCE + language)."""
+
+    writeDatabricksConfig(env.cfg, ["dev", "qa"])
+    source = FakeClient(
+        workspace_notebooks={PATH: (b"# Databricks notebook source", Language.PYTHON)}
+    )
+    qa = FakeClient()
+    clients = {"dev": source, "qa": qa}
+    monkeypatch.setattr(propagate_cmd, "getClient", lambda profile: clients[profile])
+
+    result = runner.invoke(app, ["propagate-file", "dev", PATH, "qa"])
+
+    assert result.exit_code == 0
+    assert qa.workspace.upload_formats == [(PATH, ImportFormat.SOURCE, Language.PYTHON)]
+    assert "created" in result.output
+
+
+def testPropagateFileStaysFile(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A plain-file source is written to targets with AUTO (not a notebook)."""
+
+    writeDatabricksConfig(env.cfg, ["dev", "qa"])
+    clients = {"dev": FakeClient(workspace_files={PATH: b"raw"}), "qa": FakeClient()}
+    monkeypatch.setattr(propagate_cmd, "getClient", lambda profile: clients[profile])
+
+    result = runner.invoke(app, ["propagate-file", "dev", PATH, "qa"])
+
+    assert result.exit_code == 0
+    assert clients["qa"].workspace.upload_formats == [(PATH, ImportFormat.AUTO, None)]
 
 
 def testPropagateCreatesAndOverwrites(env, monkeypatch: pytest.MonkeyPatch) -> None:

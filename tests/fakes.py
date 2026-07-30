@@ -6,6 +6,7 @@ from io import BytesIO
 from types import SimpleNamespace
 
 from databricks.sdk.errors import NotFound
+from databricks.sdk.service.workspace import ObjectType
 
 
 class _FakeSecrets:
@@ -26,16 +27,28 @@ class _FakeSecrets:
 
 
 class _FakeWorkspace:
-    def __init__(self, existing: list[str], contents: dict[str, bytes]) -> None:
+    def __init__(
+        self,
+        existing: list[str],
+        contents: dict[str, bytes],
+        notebooks: dict[str, tuple[bytes, object]],
+    ) -> None:
         self._existing = set(existing)
-        self._contents = dict(contents)
+        self._contents = dict(contents)  # plain files: path -> bytes
+        self._notebooks = dict(notebooks)  # notebooks: path -> (bytes, language)
         self.made: list[str] = []
         self.uploaded: list[tuple[str, bool]] = []
         self.upload_formats: list[tuple[str, object, object]] = []
 
     def get_status(self, path: str):
-        if path in self._existing or path in self._contents:
-            return SimpleNamespace(path=path)
+        if path in self._notebooks:
+            return SimpleNamespace(
+                path=path, object_type=ObjectType.NOTEBOOK, language=self._notebooks[path][1]
+            )
+        if path in self._contents:
+            return SimpleNamespace(path=path, object_type=ObjectType.FILE, language=None)
+        if path in self._existing:
+            return SimpleNamespace(path=path, object_type=ObjectType.DIRECTORY, language=None)
         raise NotFound(f"{path} not found")
 
     def mkdirs(self, path: str) -> None:
@@ -47,9 +60,11 @@ class _FakeWorkspace:
         self.upload_formats.append((path, format, language))
 
     def download(self, path: str, *, format=None):
-        if path not in self._contents:
-            raise NotFound(f"{path} not found")
-        return BytesIO(self._contents[path])
+        if path in self._notebooks:
+            return BytesIO(self._notebooks[path][0])
+        if path in self._contents:
+            return BytesIO(self._contents[path])
+        raise NotFound(f"{path} not found")
 
 
 class _FakeDbfs:
@@ -170,11 +185,14 @@ class FakeClient:
         latest_lts: str = "15.4.x-scala2.12",
         default_zone: str = "us-west-2a",
         workspace_files: dict[str, bytes] | None = None,
+        workspace_notebooks: dict[str, tuple[bytes, object]] | None = None,
         dbfs_files: dict[str, bytes] | None = None,
     ) -> None:
         self.config = SimpleNamespace(host=host)
         self.secrets = _FakeSecrets(scopes or [])
-        self.workspace = _FakeWorkspace(folders or [], workspace_files or {})
+        self.workspace = _FakeWorkspace(
+            folders or [], workspace_files or {}, workspace_notebooks or {}
+        )
         self.dbfs = _FakeDbfs(dbfs_files or {})
         self.lakeview = _FakeLakeview(dashboards or [])
         self.jobs = _FakeJobs(jobs or [])

@@ -6,7 +6,7 @@ import typer
 
 from sleepybricks.cli.runtime import bootstrap
 from sleepybricks.core.credentials import CredentialError, resolveProfiles
-from sleepybricks.core.workspace import downloadFile, getClient, pathExists, uploadFile
+from sleepybricks.core.workspace import getClient, pathExists, readForCopy, uploadFile
 from sleepybricks.utils.formatting import emitRows
 
 
@@ -59,7 +59,9 @@ def register(app: typer.Typer) -> None:
             raise typer.Exit(1) from error
 
         try:
-            content = downloadFile(getClient(source_profile), databricks_path)
+            content, import_format, language = readForCopy(
+                getClient(source_profile), databricks_path
+            )
         except Exception as error:  # noqa: BLE001 - reading the source is a precondition
             typer.secho(
                 f"Failed to read '{databricks_path}' from '{source_profile}': {error}",
@@ -79,7 +81,13 @@ def register(app: typer.Typer) -> None:
             try:
                 client = getClient(profile)
                 existed = pathExists(client, databricks_path)
-                uploadFile(client, databricks_path, content)
+                uploadFile(
+                    client,
+                    databricks_path,
+                    content,
+                    import_format=import_format,
+                    language=language,
+                )
                 action = "overwritten" if existed else "created"
                 rows.append([profile, databricks_path, f"✅ {action}"])
             except Exception as error:  # noqa: BLE001 - surface any SDK/auth error per profile
