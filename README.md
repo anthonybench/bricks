@@ -72,6 +72,7 @@ bricks_personal_cluster_policy: "Personal Compute"          # must already exist
 | [`create-workspace-folder`](#create-workspace-folder) | Make a workspace folder in each workspace |
 | [`update-clusters`](#update-clusters) | Ensure a pinned, latest-LTS personal cluster in each workspace |
 | [`snippets`](#snippets) | Local cheat sheets (`paths`, `workspaces`) |
+| [`about`](#about) | Print the project's PyPI + GitHub links |
 
 ---
 
@@ -269,6 +270,18 @@ Development     dev      https://dev…cloud.databricks.com     aws    us-west-2
 Staging         stg      https://stg…cloud.databricks.com     aws    us-west-2
 
 $ sleepybricks snippets paths     # workspace vs dbfs:/ vs /dbfs/ vs /Volumes reference
+```
+
+## `about`
+
+Print the installed version alongside the project's public PyPI and GitHub links — no workspace calls.
+
+```console
+$ sleepybricks about
+
+sleepybricks 1.7.1
+PyPI:   https://pypi.org/project/sleepybricks/
+GitHub: https://github.com/anthonybench/bricks
 ```
 
 ---
