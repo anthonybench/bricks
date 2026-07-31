@@ -63,6 +63,7 @@ bricks_personal_cluster_policy: "Personal Compute"          # must already exist
 | --- | --- |
 | [`sql`](#sql) | Run a SQL statement (or `.sql` file) on each workspace's serverless warehouse |
 | [`run-job`](#run-job) | Trigger a job by exact name in each workspace |
+| [`grant`](#grant) | Grant Unity Catalog privileges to a principal in each workspace |
 | [`dash-links`](#dash-links) | Print a dashboard's published link in each workspace |
 | [`groups-audit`](#groups-audit) | Audit **account-level** groups and their users |
 | [`write-secret`](#write-secret--create-scope) / [`create-scope`](#write-secret--create-scope) | Manage secret scopes + secrets everywhere |
@@ -135,6 +136,34 @@ Workspace              Job ID  Status
 🔧 Staging (stg)        -       (not found)
 🇺🇸 United States (eu)   -       ⚠️ 2 jobs share this name — not run
 ```
+
+## `grant`
+
+Grant Unity Catalog privileges to a `user`, `group`, or `sp` (service principal) across workspaces. The object's granularity sets the blast radius — a **table** grants on that table, a **schema** grants on every table in it, a **catalog** grants on every table in every (non-system) schema — and the prerequisite `USE_CATALOG` / `USE_SCHEMA` traversal grants are always issued. Access maps to `read` → `SELECT`, `write` → `SELECT, MODIFY`, `all` → `ALL PRIVILEGES`, `manage` → `MANAGE`.
+
+```console
+$ sleepybricks grant group data_science write my_catalog.sales.orders dev,stg
+Granting write on my_catalog.sales.orders to group 'data_science'…
+
+Workspace              Tables  Statements  Status
+---------------------  ------  ----------  ----------
+👩‍💻 Development (dev)   1       3           ✅ granted
+🔧 Staging (stg)        1       3           ✅ granted
+```
+
+**`--dry-run`** — preview the exact statements per workspace without executing them (handy before a catalog-wide grant):
+
+```console
+$ sleepybricks grant sp 390ecd65-2698-4249-9cd4-833bb5032f5b manage my_catalog.sales dev --dry-run
+
+─── 👩‍💻 Development (dev) ───
+GRANT USE_CATALOG ON CATALOG my_catalog TO `390ecd65-2698-4249-9cd4-833bb5032f5b`;
+GRANT USE_SCHEMA ON SCHEMA my_catalog.sales TO `390ecd65-2698-4249-9cd4-833bb5032f5b`;
+GRANT MANAGE ON TABLE my_catalog.sales.orders TO `390ecd65-2698-4249-9cd4-833bb5032f5b`;
+GRANT MANAGE ON TABLE my_catalog.sales.refunds TO `390ecd65-2698-4249-9cd4-833bb5032f5b`;
+```
+
+Add `--json` for structured output. Grants run on each workspace's serverless warehouse (same one `sql` uses).
 
 ## `dash-links`
 

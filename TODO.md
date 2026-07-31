@@ -1,3 +1,6 @@
+## Hot
+
+## Cold
 - `sql --out <csv_path>` only writes first chunk, and doesn't handle paginated response, though undecided on how to handle cleanly
 - Support `man sleepybricks` (strategy A: ship a generated man page + a self-install command).
   - Generate `sleepybricks.1` (roff, section 1) from a Markdown source at build/release time, keeping the CLI `--help`/docs as the single source of truth (e.g. `typer sleepybricks.main utils docs` → `pandoc -s -t man`, or `click-man`).
