@@ -20,6 +20,8 @@ uv tool install sleepybricks     # or: pipx install sleepybricks
 
 Optional, for the impatient: `alias bricks='sleepybricks'`.
 
+> `-v` / `--version` prints the version and best-effort checks PyPI for a newer release — it works even when placed within another command (`sleepybricks sql … --version`).
+
 ## Authenticate
 
 Profiles come from `~/.databrickscfg` — the same file the databricks CLI uses. Most commands take a comma-separated **profile list** (`dev,stg,us`); `groups-audit` is the account-scoped exception. A missing file or unknown profile fails fast with a clear message.
