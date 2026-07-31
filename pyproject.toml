@@ -4,13 +4,29 @@ build-backend = "poetry.core.masonry.api"
 
 [project]
 name = "sleepybricks"
-version = "1.7.0"
+version = "1.7.1"
 description = "Run databricks operations across multiple workspaces from a single terse CLI."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { file = "LICENSE" }
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
 keywords = ["databricks", "cli", "workspaces", "devops"]
 authors = [{ name = "Isaac Yep", email = "anthonybenchyep@gmail.com" }]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: System Administrators",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Utilities",
+  "Topic :: Database",
+  "Topic :: System :: Systems Administration",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+]
 dependencies = [
   "databricks-sdk>=0.57.0",
   "pyyaml>=6.0",
@@ -26,7 +42,11 @@ dev = [
 ]
 
 [project.urls]
-repository = "https://github.com/anthonybench/bricks"
+Homepage = "https://github.com/anthonybench/bricks"
+Documentation = "https://github.com/anthonybench/bricks#readme"
+Source = "https://github.com/anthonybench/bricks"
+Issues = "https://github.com/anthonybench/bricks/issues"
+Changelog = "https://github.com/anthonybench/bricks/releases"
 
 [project.scripts]
 sleepybricks = "sleepybricks.main:main"
