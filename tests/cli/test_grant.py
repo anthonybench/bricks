@@ -83,9 +83,7 @@ def testBuildGrantStatementsAccessLevels() -> None:
 def testBuildGrantStatementsCatalogWide() -> None:
     """A multi-schema scope issues USE_SCHEMA per schema and a grant per table."""
 
-    statements = buildGrantStatements(
-        "cat", {"s1": ["t1", "t2"], "s2": ["t3"]}, "grp", "write"
-    )
+    statements = buildGrantStatements("cat", {"s1": ["t1", "t2"], "s2": ["t3"]}, "grp", "write")
 
     assert statements == [
         "GRANT USE_CATALOG ON CATALOG cat TO `grp`;",
@@ -138,10 +136,13 @@ def testGrantRejectsNonEmailUser(env: SimpleNamespace) -> None:
     assert "email" in result.output.lower()
 
 
-def testGrantDryRunTablePrintsStatements(env: SimpleNamespace) -> None:
+def testGrantDryRunTablePrintsStatements(
+    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """--dry-run on a table needs no warehouse and prints the statements."""
 
     writeDatabricksConfig(env.cfg, ["dev"])
+    monkeypatch.setattr(grant_cmd, "getClient", lambda profile: SimpleNamespace())
 
     result = runner.invoke(
         app,
@@ -177,14 +178,14 @@ def testGrantExecutesAndReportsPerWorkspace(
     assert result.exit_code == 0
     payload = json.loads(result.output)
     # information_schema is skipped; only the 2 sales tables are in scope.
-    assert payload == [{"workspace": "dev", "tables": "2", "statements": "4", "status": "✅ granted"}]
+    assert payload == [
+        {"workspace": "dev", "tables": "2", "statements": "4", "status": "✅ granted"}
+    ]
     assert not any("information_schema" in stmt for stmt in executed)
     assert "GRANT SELECT ON TABLE cat.sales.orders TO `ds`;" in executed
 
 
-def testGrantReportsStatementFailure(
-    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def testGrantReportsStatementFailure(env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     """A failing statement is surfaced per workspace without raising."""
 
     writeDatabricksConfig(env.cfg, ["dev"])
