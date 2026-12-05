@@ -33,16 +33,16 @@ The suite uses a configurable fake databricks client (`tests/fakes.py`) and isol
 databricks configure --token
 ```
 
-Every command takes a comma-separated `profile_list` naming the profiles to act on, e.g. `dev,stg,us`. If the config file or a requested profile is missing, the command exits with an actionable message and does nothing.
+Workspace commands take a comma-separated `profile_list` naming the profiles to act on, e.g. `dev,stg,us` (`groups-audit` is account-scoped and takes none; `snippets` and `about` need none). If the config file or a requested profile is missing, the command exits with an actionable message and does nothing.
 
 ## Using the CLI
 
-After setup, the `sleepybricks` command is available in your shell (or run it with `uv run sleepybricks ...`). Every command accepts `--json` to emit structured rows instead of a table.
+After setup, the `sleepybricks` command is available in your shell (or run it with `uv run sleepybricks ...`). Every command except `snippets` and `about` accepts `--json` to emit structured output instead of a table.
 
 ### `dash-links` — find dashboard links across workspaces
 
 ```bash
-sleepybricks dash-links "Scheduled Triage Device Metrics" "dev,eu"
+sleepybricks dash-links "Scheduled Triage Device Metrics" "dev,us"
 ```
 
 Dashboard names are matched case-sensitively. Names are not unique in databricks; the first match per workspace is used and a warning is shown when duplicates exist.
@@ -52,6 +52,7 @@ Dashboard names are matched case-sensitively. Names are not unique in databricks
 ```bash
 sleepybricks sql -s "select * from my_tbl" "dev,stg,us"
 sleepybricks sql -f ./queries/audit.sql "dev,stg"
+sleepybricks sql -s "use catalog main; select * from sales.orders" "dev"    # multiple statements
 sleepybricks sql -s "select revenue from sales" "dev,stg" --sum revenue   # per-workspace + grand total
 sleepybricks sql -f ./queries/audit.sql "dev,stg" --out ./audit           # writes ./audit.csv
 export SLEEPYBRICKS_SP_SECRET='<client-secret>'
@@ -60,10 +61,23 @@ sleepybricks sql -s "select 1" "dev,stg" --as-sp 390ecd65-...             # run 
 
 Exactly one of `-s/--string` or `-f/--file` is required; `-f` requires a `.sql` extension. SQL needs a serverless SQL warehouse in each workspace, resolved from the configured `bricks_serverless_warehouse_name` (see Configuration).
 
+- Multiple `;`-separated statements run in order per workspace, stopping at the first failure; only the **last** statement's results are shown (and used by `--out`/`--sum`), like the SQL editor. `;` inside quotes or comments is not a separator. `USE CATALOG`/`USE SCHEMA` carry over to later statements, but other session state (`SET`, temp views) does not, because each statement executes independently.
 - `--out <path>` writes all workspaces' rows to one CSV with a leading `profile` column. The `.csv` extension is enforced (`audit` → `audit.csv`, `audit.txt` → `audit.txt.csv`).
 - `--sum <column>` prints each workspace's numeric sum of the column plus a grand total, instead of the rows.
 - `--out` and `--sum` are mutually exclusive.
 - `--as-sp <application_id>` runs the query as that service principal (OAuth M2M) rather than your profile identity — useful when the SP owns the objects. The OAuth client secret is read from `$SLEEPYBRICKS_SP_SECRET` (not the command line); it authenticates against each profile's host.
+
+### `grant` — grant Unity Catalog privileges
+
+```bash
+sleepybricks grant group data_science read my_catalog.sales.orders "dev,stg"   # one table
+sleepybricks grant user ada@x.com write my_catalog.sales "dev,stg"            # every table in the schema
+sleepybricks grant sp 390ecd65-... manage my_catalog "dev" --dry-run            # preview a catalog-wide grant
+```
+
+Arguments are `<user|group|sp> <principal> <read|write|all|manage> <object> <profiles>`. A `user` principal must be an email; an `sp` is the service principal's application id. The object's granularity sets the scope: a table grants on that table, a schema on every table in it, and a catalog on every table in every schema (skipping `information_schema`). `USE_CATALOG` and `USE_SCHEMA` traversal grants are always issued first. Access maps to `read` → `SELECT`, `write` → `SELECT, MODIFY`, `all` → `ALL PRIVILEGES`, `manage` → `MANAGE`.
+
+Statements run on the same serverless warehouse as `sql`; in each workspace execution stops at the first failing statement and reports it. `--dry-run` resolves the tables and prints the exact statements per workspace without executing anything.
 
 ### `write-secret` — write a secret into a scope
 
@@ -91,7 +105,7 @@ Idempotent: existing scopes are skipped and reported as already present.
 sleepybricks pull-repo databricks_templates "dev,stg,us"
 ```
 
-Matches the repo by name within its workspace path and pulls the latest commit on its current branch.
+Matches the repo by name within its workspace path (substring match; if several match, the first is used with a warning) and pulls the latest commit on its current branch.
 
 ### `run-job` — trigger a job by name
 
@@ -100,6 +114,15 @@ sleepybricks run-job "Nightly ETL" "dev,stg"
 ```
 
 Matches the job name case-sensitively. Job names are not unique in databricks; if more than one job shares the exact name in a workspace, nothing is run there and the matching count is reported instead.
+
+### `run-notebook` — run a notebook on your personal cluster
+
+```bash
+sleepybricks run-notebook /Users/me@co.com/my_notebook "dev,stg"
+sleepybricks run-notebook /Users/me@co.com/my_notebook "dev" --param day=2026-12-04 --wait
+```
+
+Runs the notebook ad hoc on the cluster named `bricks_personal_cluster_name` (see `update-clusters`), as if you'd attached it in the UI and clicked Run all. It submits a **one-time run**: no job is created, though the run is listed under Job Runs with its own output page. A stopped cluster is started automatically. By default the command returns after submitting and prints each run's link; `--wait` blocks until every run finishes (up to 24h each) and reports success or the failure state. `--param key=value` (repeatable) sets notebook widget values. A path that isn't a notebook is refused, and a missing cluster suggests running `update-clusters`.
 
 ### `update-clusters` — ensure a personal cluster in each workspace
 
@@ -121,10 +144,10 @@ Uploads a local file to the same destination path in each workspace. The destina
 ### `propagate-file` — copy a file between workspaces
 
 ```bash
-sleepybricks propagate-file dev /Users/me@co.com/my_notebook "qa,stg"
+sleepybricks propagate-file dev /Users/me@co.com/my_notebook "stg,us"
 ```
 
-Reads the object at the given path from the **source** workspace (`dev` here) and writes it to each target (`qa`, `stg`) at the same path, overwriting when it already exists. Each target reports whether it was **created** or **overwritten**. DBFS vs workspace is inferred from the path, and a notebook source is re-imported as a **notebook** (its type/language is read from the source object, so it doesn't land as a plain file). If the source can't be read, nothing is written and the command exits non-zero.
+Reads the object at the given path from the **source** workspace (`dev` here) and writes it to each target (`stg`, `us`) at the same path, overwriting when it already exists. Each target reports whether it was **created** or **overwritten**, with a link to the written copy (`/FileStore` files link to their `/files/` URL; other DBFS paths show `-`). DBFS vs workspace is inferred from the path, and a notebook source is re-imported as a **notebook** (its type/language is read from the source object, so it doesn't land as a plain file). If the source can't be read, nothing is written and the command exits non-zero.
 
 ### `create-workspace-folder` — make a workspace folder
 
@@ -159,6 +182,22 @@ sleepybricks groups-audit --profile my_account           # pick an account profi
 
 Account-scoped, so it takes **no** profile list. It prints a table per account group (email, display name, active), always excluding the built-in `account users` all-users group. `--inactive` keeps only inactive users — likely former employees who should be removed. `--users` (comma-separated emails, matched case-insensitively) keeps only those users. Either filter also hides any group left with no matching users, and the two compose (e.g. `--users … --inactive` shows only those users who are inactive). The account profile is **auto-detected** from `~/.databrickscfg` by content — any section with an accounts host (`accounts.<cloud>.databricks.com`) and an `account_id`, regardless of its name. If there are zero or several such profiles, it asks you to pick one with `--profile`.
 
+### `about` — print project links
+
+```bash
+sleepybricks about
+```
+
+Prints the installed version and the public PyPI and GitHub links. No workspace calls.
+
+### Version
+
+```bash
+sleepybricks --version          # or -v
+```
+
+Prints the installed version and best-effort checks PyPI for a newer release (silent when offline). It is detected anywhere on the command line, so `sleepybricks sql … --version` prints the version and runs nothing else.
+
 ### Help
 
 ```bash
@@ -168,7 +207,7 @@ sleepybricks sql --help
 
 ## Configuration
 
-`sleepybricks` reads its settings from the shared `~/sleepyconfig/params.yml`, writing only its own `bricks_*` section if the file is absent. See the [README](../README.md#configuration) for the full list of keys (`bricks_table_style`, `bricks_serverless_warehouse_name`, `bricks_env_emojis`, `bricks_display_names`, `bricks_personal_cluster_name`, `bricks_personal_cluster_policy`).
+`sleepybricks` reads its settings from the shared `~/sleepyconfig/params.yml`, writing only its own `bricks_*` section if the file is absent. See the [README](../README.md#configure) for the full list of keys (`bricks_table_style`, `bricks_serverless_warehouse_name`, `bricks_env_emojis`, `bricks_display_names`, `bricks_personal_cluster_name`, `bricks_personal_cluster_policy`).
 
 ## Teardown
 

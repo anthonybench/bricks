@@ -112,6 +112,54 @@ def isDbfsPath(databricks_path: str) -> bool:
     )
 
 
+def objectLink(host: str, databricks_path: str) -> str | None:
+    """Build a browser link to an object at a databricks path, when one exists.
+
+    Workspace objects (notebooks, files, folders) open in the workspace browser.
+    FileStore files are served over HTTP under ``/files/``. Other DBFS paths have
+    no page to link to.
+
+    Args:
+        host: The workspace host URL.
+        databricks_path: The object's path (DBFS or workspace).
+
+    Returns:
+        The URL, or ``None`` when the path has no browsable page.
+    """
+
+    base = host.rstrip("/")
+    if not isDbfsPath(databricks_path):
+        path = databricks_path if databricks_path.startswith("/") else f"/{databricks_path}"
+        return f"{base}/#workspace{path}"
+
+    # Normalize dbfs:/x and /dbfs/x to /x, then link only FileStore content.
+    lowered = databricks_path.lower()
+    if lowered.startswith("dbfs:/"):
+        path = databricks_path[len("dbfs:") :]
+    elif lowered.startswith("/dbfs/"):
+        path = databricks_path[len("/dbfs") :]
+    else:
+        path = databricks_path
+    prefix = "/filestore/"
+    if path.lower().startswith(prefix):
+        return f"{base}/files/{path[len(prefix):]}"
+    return None
+
+
+def findClustersByName(client: WorkspaceClient, cluster_name: str) -> list:
+    """Return all clusters whose name matches exactly.
+
+    Args:
+        client: The workspace client to query.
+        cluster_name: The exact cluster name to match.
+
+    Returns:
+        A list of matching cluster details.
+    """
+
+    return [cluster for cluster in client.clusters.list() if cluster.cluster_name == cluster_name]
+
+
 def pathExists(client: WorkspaceClient, databricks_path: str) -> bool:
     """Return whether a file/object exists at a databricks path.
 
@@ -291,14 +339,22 @@ def runStatement(
     statement: str,
     warehouse_id: str,
     poll_interval_seconds: float = 2.0,
+    *,
+    catalog: str | None = None,
+    schema: str | None = None,
 ) -> StatementResponse:
     """Execute a SQL statement and block until it reaches a terminal state.
 
+    Each call is independent: the Statement Execution API keeps no session, so
+    the default catalog/schema must be passed per statement.
+
     Args:
         client: The workspace client to run against.
-        statement: The SQL text to execute.
+        statement: The SQL text to execute (a single statement).
         warehouse_id: The serverless SQL warehouse id to run on.
         poll_interval_seconds: Delay between status polls while the statement runs.
+        catalog: Optional default catalog for unqualified names.
+        schema: Optional default schema for unqualified names.
 
     Returns:
         The terminal :class:`StatementResponse`.
@@ -308,6 +364,8 @@ def runStatement(
         statement=statement,
         warehouse_id=warehouse_id,
         wait_timeout="50s",
+        catalog=catalog,
+        schema=schema,
     )
 
     while response.status is not None and response.status.state not in _TERMINAL_STATES:

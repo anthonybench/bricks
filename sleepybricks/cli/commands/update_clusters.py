@@ -8,7 +8,7 @@ from databricks.sdk.service.compute import DataSecurityMode
 
 from sleepybricks.cli.runtime import bootstrap
 from sleepybricks.core.config import getClusterSettings
-from sleepybricks.core.workspace import getClient
+from sleepybricks.core.workspace import findClustersByName, getClient
 from sleepybricks.utils.formatting import emitRows
 
 
@@ -27,20 +27,6 @@ def _findPolicyId(client: WorkspaceClient, policy_name: str) -> str | None:
         if policy.name == policy_name:
             return policy.policy_id
     return None
-
-
-def _findClustersByName(client: WorkspaceClient, cluster_name: str) -> list:
-    """Return all clusters whose name matches exactly.
-
-    Args:
-        client: The workspace client to query.
-        cluster_name: The exact cluster name to match.
-
-    Returns:
-        A list of matching cluster details.
-    """
-
-    return [cluster for cluster in client.clusters.list() if cluster.cluster_name == cluster_name]
 
 
 def _createPersonalCluster(
@@ -134,7 +120,7 @@ def register(app: typer.Typer) -> None:
                     rows.append([profile, "-", f"⚠️ policy '{policy_name}' not found"])
                     continue
 
-                matches = _findClustersByName(client, cluster_name)
+                matches = findClustersByName(client, cluster_name)
                 if len(matches) > 1:
                     typer.secho(
                         f"⚠️ {config.labelFor(profile)}: {len(matches)} clusters named "

@@ -48,21 +48,22 @@ bricks_display_names:
   dev: "Development"
   stg: "Staging"
   us: "United States"
-bricks_personal_cluster_name: personal_cluster              # ensured by update-clusters
+bricks_personal_cluster_name: personal_cluster              # ensured by update-clusters, used by run-notebook
 bricks_personal_cluster_policy: "Personal Compute"          # must already exist in the workspace
 ```
 
 - **`bricks_table_style`** — any [tabulate](https://pypi.org/project/tabulate/) table style.
 - **`bricks_serverless_warehouse_name`** — SQL warehouse for `sql`; the `<env>` token becomes the active profile name (use a static value if it's the same everywhere).
 - **`bricks_env_emojis`** / **`bricks_display_names`** — how each profile is labeled in output.
-- **`bricks_personal_cluster_name`** / **`bricks_personal_cluster_policy`** — used only by `update-clusters`.
+- **`bricks_personal_cluster_name`** / **`bricks_personal_cluster_policy`** — used only by `update-clusters` (and the name by `run-notebook`).
 
 ## Commands at a glance
 
 | Command | What it does |
 | --- | --- |
-| [`sql`](#sql) | Run a SQL statement (or `.sql` file) on each workspace's serverless warehouse |
+| [`sql`](#sql) | Run SQL (one or many statements, or a `.sql` file) on each workspace's serverless warehouse |
 | [`run-job`](#run-job) | Trigger a job by exact name in each workspace |
+| [`run-notebook`](#run-notebook) | Run a notebook ad hoc on your personal cluster in each workspace |
 | [`grant`](#grant) | Grant Unity Catalog privileges to a principal in each workspace |
 | [`dash-links`](#dash-links) | Print a dashboard's published link in each workspace |
 | [`groups-audit`](#groups-audit) | Audit **account-level** groups and their users |
@@ -79,7 +80,7 @@ bricks_personal_cluster_policy: "Personal Compute"          # must already exist
 
 ## `sql`
 
-Run one statement across workspaces on each one's serverless SQL warehouse (resolved from config).
+Run SQL across workspaces on each one's serverless SQL warehouse (resolved from config).
 
 ```console
 $ sleepybricks sql -s "select region, count(*) tenants from tenants group by region" dev,stg
@@ -94,6 +95,17 @@ eu-west-1      512
 region     tenants
 ---------  -------
 us-west-2       12
+```
+
+**Multiple statements** — separate them with `;` (semicolons inside quotes and comments are fine). They run in order in each workspace, stopping at the first failure, and — like the SQL editor — only the **last** statement's results are shown. `USE CATALOG` / `USE SCHEMA` carry over to later statements; other session state (`SET`, temp views) does not, since each statement runs on its own.
+
+```console
+$ sleepybricks sql -s "use catalog main; use schema billing; select count(*) n from invoices" dev
+
+─── 👩‍💻 Development (dev) ───
+   n
+----
+1555
 ```
 
 **`--sum <column>`** — totals a column per workspace and across all of them:
@@ -128,14 +140,29 @@ Also: **`--as-sp <application_id>`** runs the query as a service principal (OAut
 Trigger a job by **exact, case-sensitive** name. Job names aren't unique — if more than one matches in a workspace, nothing runs there and the count is reported.
 
 ```console
-$ sleepybricks run-job "Nightly ETL" dev,stg,eu
+$ sleepybricks run-job "Nightly ETL" dev,stg,us
 
 Workspace              Job ID  Status
 ---------------------  ------  -------------------------------------------
 👩‍💻 Development (dev)   42      ✅ started: https://dev…/jobs/42/runs/9107
 🔧 Staging (stg)        -       (not found)
-🇺🇸 United States (eu)   -       ⚠️ 2 jobs share this name — not run
+🇺🇸 United States (us)   -       ⚠️ 2 jobs share this name — not run
 ```
+
+## `run-notebook`
+
+Run a notebook on your personal cluster (`bricks_personal_cluster_name`) in each workspace — the same as opening it, attaching your cluster, and clicking **Run all**. It submits a **one-time run**, so no job is created; a stopped cluster is started first. Returns once submitted with each run's link; **`--wait`** blocks until the runs finish and reports the outcome. Pass widget values with **`--param key=value`** (repeatable).
+
+```console
+$ sleepybricks run-notebook /Users/dingus@company.com/Tools/audit dev,stg --param day=2026-12-04
+
+Workspace              Run ID  Status
+---------------------  ------  ------------------------------------------------------
+👩‍💻 Development (dev)   81234   ✅ submitted: https://dev…#job/…/run/81234
+🔧 Staging (stg)        77120   ✅ submitted (starting cluster): https://stg…#job/…/run/77120
+```
+
+No personal cluster yet? Create one with [`update-clusters`](#update-clusters).
 
 ## `grant`
 
@@ -170,14 +197,14 @@ Add `--json` for structured output. Grants run on each workspace's serverless wa
 Find a dashboard's published link everywhere (case-sensitive; first match per workspace, with a warning on duplicates).
 
 ```console
-$ sleepybricks dash-links "Triage Device Metrics" dev,eu
+$ sleepybricks dash-links "Triage Device Metrics" dev,us
 
 ✨ Triage Device Metrics ✨
 
 Workspace              Link
 ---------------------  ---------------------------------------------------
 👩‍💻 Development (dev)   https://dev…/dashboardsv3/a1b2c3/published
-🇺🇸 United States (eu)   https://eu…/dashboardsv3/d4e5f6/published
+🇺🇸 United States (us)   https://us…/dashboardsv3/d4e5f6/published
 ```
 
 ## `groups-audit`
@@ -221,15 +248,15 @@ Workspace              Scope   Key      Status
 
 ## `pull-repo`
 
-Pull the latest commit for a git repo (matched by name within its workspace path) in each workspace.
+Pull the latest commit for a git repo (matched by name within its workspace path; first match wins, with a warning on duplicates) in each workspace.
 
 ```console
 $ sleepybricks pull-repo databricks_templates dev,stg
 
 Workspace              Repo                                        Branch  Status
 ---------------------  ------------------------------------------  ------  ----------------
-👩‍💻 Development (dev)   /Repos/dingus@company.com/databricks_…      main    ✅ pulled @ 3f9a1c2
-🔧 Staging (stg)        /Repos/dingus@company.com/databricks_…      main    ✅ pulled @ 3f9a1c2
+👩‍💻 Development (dev)   /Repos/dingus@company.com/databricks_…      main    ✅ pulled @ 3f9a1c2e
+🔧 Staging (stg)        /Repos/dingus@company.com/databricks_…      main    ✅ pulled @ 3f9a1c2e
 ```
 
 ## `put-file`
@@ -247,17 +274,17 @@ Workspace              Target                                     Status
 
 ## `propagate-file`
 
-Edit a notebook in one workspace, then push it to the others at the same path (overwrites; a notebook stays a notebook). Reports created vs. overwritten per target.
+Edit a notebook in one workspace, then push it to the others at the same path (overwrites; a notebook stays a notebook). Reports created vs. overwritten per target, with a link to each written copy (`/FileStore` files link to their `/files/` URL; other DBFS paths have none).
 
 ```console
-$ sleepybricks propagate-file dev /Users/dingus@company.com/Tools/audit qa,stg
+$ sleepybricks propagate-file dev /Users/dingus@company.com/Tools/audit stg,us
 
 Propagating '/Users/dingus@company.com/Tools/audit' from 'dev' to 2 workspace(s)...
 
-Workspace              Path                                       Status
----------------------  -----------------------------------------  --------------
-🧪 QA (qa)              /Users/dingus@company.com/Tools/audit      ✅ created
-🔧 Staging (stg)        /Users/dingus@company.com/Tools/audit      ✅ overwritten
+Workspace              Path                                   Status          Link
+---------------------  -------------------------------------  --------------  -------------------------------------------------
+🔧 Staging (stg)        /Users/dingus@company.com/Tools/audit  ✅ overwritten  https://stg…/#workspace/Users/dingus@company.com/Tools/audit
+🇺🇸 United States (us)   /Users/dingus@company.com/Tools/audit  ✅ created      https://us…/#workspace/Users/dingus@company.com/Tools/audit
 ```
 
 ## `create-workspace-folder`
@@ -308,7 +335,7 @@ Print the installed version alongside the project's public PyPI and GitHub links
 ```console
 $ sleepybricks about
 
-sleepybricks 1.7.1
+sleepybricks 1.9.0
 PyPI:   https://pypi.org/project/sleepybricks/
 GitHub: https://github.com/anthonybench/bricks
 ```

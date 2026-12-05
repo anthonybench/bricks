@@ -6,7 +6,13 @@ import typer
 
 from sleepybricks.cli.runtime import bootstrap
 from sleepybricks.core.credentials import CredentialError, resolveProfiles
-from sleepybricks.core.workspace import getClient, pathExists, readForCopy, uploadFile
+from sleepybricks.core.workspace import (
+    getClient,
+    objectLink,
+    pathExists,
+    readForCopy,
+    uploadFile,
+)
 from sleepybricks.utils.formatting import emitRows
 
 
@@ -35,7 +41,9 @@ def register(app: typer.Typer) -> None:
 
         Reads ``databricks_path`` from ``source_profile`` and writes it to each
         profile in ``profile_list`` at the same path, overwriting when it already
-        exists. Each target reports whether the file was created or overwritten.
+        exists. Each target reports whether the file was created or overwritten,
+        plus a link to the written object (FileStore files link to their
+        ``/files/`` URL; other DBFS paths have no link).
 
         Args:
             source_profile: The profile to read the file from.
@@ -89,13 +97,14 @@ def register(app: typer.Typer) -> None:
                     language=language,
                 )
                 action = "overwritten" if existed else "created"
-                rows.append([profile, databricks_path, f"✅ {action}"])
+                link = objectLink(client.config.host, databricks_path) or "-"
+                rows.append([profile, databricks_path, f"✅ {action}", link])
             except Exception as error:  # noqa: BLE001 - surface any SDK/auth error per profile
-                rows.append([profile, databricks_path, f"⚠️ error: {error}"])
+                rows.append([profile, databricks_path, f"⚠️ error: {error}", "-"])
 
         emitRows(
             rows,
-            ["Workspace", "Path", "Status"],
+            ["Workspace", "Path", "Status", "Link"],
             label_fn=config.labelFor,
             table_style=config.table_style,
             as_json=json_output,

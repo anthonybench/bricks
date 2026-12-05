@@ -80,7 +80,14 @@ def testPropagateJsonOutput(env, monkeypatch: pytest.MonkeyPatch) -> None:
     result = runner.invoke(app, ["propagate-file", "dev", PATH, "qa", "--json"])
 
     assert result.exit_code == 0
-    assert json.loads(result.output) == [{"workspace": "qa", "path": PATH, "status": "✅ created"}]
+    assert json.loads(result.output) == [
+        {
+            "workspace": "qa",
+            "path": PATH,
+            "status": "✅ created",
+            "link": f"https://example.cloud.databricks.com/#workspace{PATH}",
+        }
+    ]
 
 
 def testPropagateAbortsWhenSourceMissing(env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -117,3 +124,19 @@ def testPropagateGracefulWhenSourceProfileUnknown(env, monkeypatch: pytest.Monke
 
     assert result.exit_code == 1
     assert "dev" in result.output
+
+
+def testPropagateLinksToWrittenObjects(env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each successful target shows a link built from that target's host."""
+
+    writeDatabricksConfig(env.cfg, ["dev", "qa"])
+    clients = {
+        "dev": FakeClient(workspace_files={PATH: b"raw"}),
+        "qa": FakeClient(host="https://qa.cloud.databricks.com/"),
+    }
+    monkeypatch.setattr(propagate_cmd, "getClient", lambda profile: clients[profile])
+
+    result = runner.invoke(app, ["propagate-file", "dev", PATH, "qa"])
+
+    assert result.exit_code == 0
+    assert f"https://qa.cloud.databricks.com/#workspace{PATH}" in result.output

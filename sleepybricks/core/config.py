@@ -86,6 +86,19 @@ def getConfig() -> AppConfig:
     )
 
 
+def getPersonalClusterName() -> str:
+    """Return the personal-cluster name from the shared config.
+
+    Required lazily (only by commands that use the personal cluster), so other
+    commands never force the user to define it.
+
+    Returns:
+        The personal cluster name.
+    """
+
+    return str(requireParam(loadSleepyParams(), "bricks_personal_cluster_name"))
+
+
 def getClusterSettings() -> tuple[str, str]:
     """Return the personal-cluster name and policy from the shared config.
 

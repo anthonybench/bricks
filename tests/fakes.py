@@ -98,6 +98,8 @@ class _FakeJobs:
     def __init__(self, jobs: list[SimpleNamespace]) -> None:
         self._jobs = jobs
         self.run_calls: list[int] = []
+        self.submitted: list[dict] = []
+        self.result_state = "SUCCESS"
 
     def list(self, *, name: str | None = None):
         # Mirror the server-side name filter loosely; the command applies the
@@ -109,6 +111,20 @@ class _FakeJobs:
     def run_now(self, job_id: int):
         self.run_calls.append(job_id)
         return SimpleNamespace(run_id=9000 + len(self.run_calls))
+
+    def submit(self, *, run_name: str, tasks: list):
+        self.submitted.append({"run_name": run_name, "tasks": tasks})
+        run_id = 7000 + len(self.submitted)
+        final = SimpleNamespace(
+            run_id=run_id,
+            state=SimpleNamespace(
+                result_state=SimpleNamespace(value=self.result_state), state_message=None
+            ),
+        )
+        return SimpleNamespace(run_id=run_id, result=lambda timeout=None: final)
+
+    def get_run(self, run_id: int):
+        return SimpleNamespace(run_page_url=f"https://example.cloud.databricks.com/runs/{run_id}")
 
 
 class _FakeCurrentUser:
@@ -270,10 +286,17 @@ def job(name: str, job_id: int) -> SimpleNamespace:
     return SimpleNamespace(job_id=job_id, settings=SimpleNamespace(name=name))
 
 
-def cluster(name: str, spark_version: str, cluster_id: str = "c-1") -> SimpleNamespace:
+def cluster(
+    name: str, spark_version: str, cluster_id: str = "c-1", state: str = "RUNNING"
+) -> SimpleNamespace:
     """Build a fake cluster-details object."""
 
-    return SimpleNamespace(cluster_name=name, cluster_id=cluster_id, spark_version=spark_version)
+    return SimpleNamespace(
+        cluster_name=name,
+        cluster_id=cluster_id,
+        spark_version=spark_version,
+        state=SimpleNamespace(value=state),
+    )
 
 
 def policy(name: str, policy_id: str = "p-1") -> SimpleNamespace:

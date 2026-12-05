@@ -15,6 +15,7 @@ from databricks.sdk.service.sql import StatementResponse, StatementState
 from sleepybricks.cli.runtime import bootstrap
 from sleepybricks.core.config import AppConfig
 from sleepybricks.core.credentials import loadProfileHosts
+from sleepybricks.core.statements import parseUse, splitStatements
 from sleepybricks.core.workspace import (
     findWarehouseId,
     getClient,
@@ -37,6 +38,26 @@ class _ProfileResult:
     columns: list[str] = field(default_factory=list)
     rows: list[list] = field(default_factory=list)
     error: Optional[str] = None
+
+
+def _resolveStatements(sql_file: Optional[Path], sql_string: Optional[str]) -> list[str]:
+    """Resolve the SQL input and split it into individual statements.
+
+    Args:
+        sql_file: Path to a ``.sql`` file, when provided.
+        sql_string: Literal SQL text, when provided.
+
+    Returns:
+        The statements to execute, in order.
+
+    Raises:
+        typer.BadParameter: If the input is invalid or contains no statements.
+    """
+
+    statements = splitStatements(_resolveStatement(sql_file, sql_string))
+    if not statements:
+        raise typer.BadParameter("No SQL statements found in the input.")
+    return statements
 
 
 def _resolveStatement(sql_file: Optional[Path], sql_string: Optional[str]) -> str:
@@ -89,18 +110,65 @@ def _extractRows(response: StatementResponse) -> tuple[list[str], list[list]]:
     return columns, [list(row) for row in data]
 
 
+def _runSequence(
+    client: WorkspaceClient, statements: list[str], warehouse_id: str
+) -> tuple[Optional[StatementResponse], Optional[str]]:
+    """Run statements in order, like the SQL editor, stopping at the first failure.
+
+    ``USE`` statements are executed (which validates them) and also tracked, so
+    the active catalog/schema is passed to every later statement — the
+    Statement Execution API keeps no session between calls.
+
+    Args:
+        client: The workspace client to run against.
+        statements: The statements to run, in order.
+        warehouse_id: The serverless warehouse id.
+
+    Returns:
+        A tuple of (last statement's response, error). On failure the response
+        is ``None`` and the error names the failing statement when there are
+        several.
+    """
+
+    catalog: Optional[str] = None
+    schema: Optional[str] = None
+    response: Optional[StatementResponse] = None
+    for index, statement in enumerate(statements, start=1):
+        response = runStatement(client, statement, warehouse_id, catalog=catalog, schema=schema)
+        state = response.status.state if response.status is not None else None
+        if state != StatementState.SUCCEEDED:
+            detail = (
+                response.status.error.message
+                if response.status is not None and response.status.error is not None
+                else str(state)
+            )
+            where = f"statement {index}/{len(statements)} " if len(statements) > 1 else ""
+            return None, f"{where}{state}: {detail}"
+
+        target = parseUse(statement)
+        if target is not None:
+            if target.catalog is not None:
+                # Switching catalog resets the schema, as USE CATALOG does in SQL.
+                catalog, schema = target.catalog, target.schema
+            else:
+                schema = target.schema
+    return response, None
+
+
 def _runForProfiles(
     profiles: list[str],
     config: AppConfig,
-    statement: str,
+    statements: list[str],
     client_factory: Callable[[str], WorkspaceClient],
 ) -> list[_ProfileResult]:
-    """Execute the statement in each workspace, capturing per-profile failures.
+    """Execute the statements in each workspace, capturing per-profile failures.
+
+    Each workspace's result is the last statement's result set.
 
     Args:
         profiles: The validated profile names.
         config: Application configuration.
-        statement: The SQL text to run.
+        statements: The SQL statements to run, in order.
         client_factory: Builds the workspace client for a profile (the default
             uses your profile identity; ``--as-sp`` swaps in a service principal).
 
@@ -121,15 +189,9 @@ def _runForProfiles(
                     )
                 )
                 continue
-            response = runStatement(client, statement, warehouse_id)
-            state = response.status.state if response.status is not None else None
-            if state != StatementState.SUCCEEDED:
-                detail = (
-                    response.status.error.message
-                    if response.status is not None and response.status.error is not None
-                    else str(state)
-                )
-                results.append(_ProfileResult(profile, error=f"{state}: {detail}"))
+            response, error = _runSequence(client, statements, warehouse_id)
+            if error is not None:
+                results.append(_ProfileResult(profile, error=error))
                 continue
             columns, rows = _extractRows(response)
             results.append(_ProfileResult(profile, columns=columns, rows=rows))
@@ -321,9 +383,11 @@ def register(app: typer.Typer) -> None:
         ),
         json_output: bool = typer.Option(False, "--json", help="Emit JSON instead of a table."),
     ) -> None:
-        """Execute a SQL statement across one or more workspaces.
+        """Execute SQL across one or more workspaces.
 
-        Requires a serverless SQL warehouse (resolved from the configured
+        The input may hold several ``;``-separated statements; they run in order
+        in each workspace (stopping at the first failure) and, like the SQL
+        editor, only the last statement's results are shown. Requires a serverless SQL warehouse (resolved from the configured
         ``bricks_serverless_warehouse_name``) in each target workspace. By default
         the query runs as your profile identity; with ``--as-sp <application_id>``
         it runs as that service principal (OAuth M2M), reading the client secret
@@ -348,7 +412,7 @@ def register(app: typer.Typer) -> None:
             raise typer.BadParameter("Use only one of --out or --sum.")
 
         config, profiles = bootstrap(profile_list)
-        statement = _resolveStatement(sql_file, sql_string)
+        statements = _resolveStatements(sql_file, sql_string)
 
         client_factory: Callable[[str], WorkspaceClient] = getClient
         if as_sp is not None:
@@ -367,7 +431,7 @@ def register(app: typer.Typer) -> None:
             def client_factory(profile: str) -> WorkspaceClient:  # noqa: F811 - SP override
                 return getServicePrincipalClient(hosts[profile], as_sp, secret)
 
-        results = _runForProfiles(profiles, config, statement, client_factory)
+        results = _runForProfiles(profiles, config, statements, client_factory)
 
         if sum_column is not None:
             _emitSum(results, sum_column, config, json_output)

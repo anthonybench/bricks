@@ -113,14 +113,18 @@ def _tableCount(schema_tables: dict[str, list[str]]) -> int:
     return sum(len(tables) for tables in schema_tables.values())
 
 
-def _emitDryRun(plans: list[tuple[str, list[str], Optional[str]]], config: AppConfig, as_json: bool) -> None:
+def _emitDryRun(
+    plans: list[tuple[str, list[str], Optional[str]]], config: AppConfig, as_json: bool
+) -> None:
     """Print the statements that would run per workspace, without executing them."""
 
     if as_json:
         payload = [
-            {"workspace": profile, "error": error}
-            if error is not None
-            else {"workspace": profile, "statements": statements}
+            (
+                {"workspace": profile, "error": error}
+                if error is not None
+                else {"workspace": profile, "statements": statements}
+            )
             for profile, statements, error in plans
         ]
         typer.echo(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -153,9 +157,7 @@ def register(app: typer.Typer) -> None:
         principal: str = typer.Argument(
             ..., help="User email, group display name, or service-principal application id."
         ),
-        access: Access = typer.Argument(
-            ..., help="Access level: read, write, all, or manage."
-        ),
+        access: Access = typer.Argument(..., help="Access level: read, write, all, or manage."),
         object_name: str = typer.Argument(
             ...,
             metavar="OBJECT",

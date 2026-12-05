@@ -36,7 +36,9 @@ def _patchSql(monkeypatch: pytest.MonkeyPatch, responses: dict[str, SimpleNamesp
 
     monkeypatch.setattr(sql_cmd, "getClient", lambda profile: SimpleNamespace(name=profile))
     monkeypatch.setattr(sql_cmd, "findWarehouseId", lambda client, name: "wh-1")
-    monkeypatch.setattr(sql_cmd, "runStatement", lambda client, stmt, wid: responses[client.name])
+    monkeypatch.setattr(
+        sql_cmd, "runStatement", lambda client, stmt, wid, **kw: responses[client.name]
+    )
 
 
 def testResolveStatementReadsSqlFile(tmp_path: Path) -> None:
@@ -189,7 +191,7 @@ def testSqlAsSpRunsAsServicePrincipal(
     monkeypatch.setattr(sql_cmd, "getServicePrincipalClient", _fakeSp)
     monkeypatch.setattr(sql_cmd, "findWarehouseId", lambda client, name: "wh-1")
     monkeypatch.setattr(
-        sql_cmd, "runStatement", lambda client, stmt, wid: _stmtResponse(["x"], [["1"]])
+        sql_cmd, "runStatement", lambda client, stmt, wid, **kw: _stmtResponse(["x"], [["1"]])
     )
 
     result = runner.invoke(app, ["sql", "-s", "select x", "dev", "--as-sp", "app-123", "--json"])
@@ -207,5 +209,81 @@ def testSqlOutAndSumAreMutuallyExclusive(env: SimpleNamespace) -> None:
     writeDatabricksConfig(env.cfg, ["dev"])
 
     result = runner.invoke(app, ["sql", "-s", "q", "dev", "--out", "x", "--sum", "y"])
+
+    assert result.exit_code != 0
+
+
+def _failedResponse(message: str) -> SimpleNamespace:
+    """Build a minimal failed StatementResponse-like object."""
+
+    return SimpleNamespace(
+        status=SimpleNamespace(state=StatementState.FAILED, error=SimpleNamespace(message=message)),
+        manifest=None,
+        result=None,
+        statement_id="s1",
+    )
+
+
+def testSqlMultiStatementShowsLastResult(
+    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Statements run in order; only the last one's rows are shown, and USE carries over."""
+
+    writeDatabricksConfig(env.cfg, ["dev"])
+    calls: list[tuple[str, object, object]] = []
+
+    def fakeRun(client, stmt, wid, catalog=None, schema=None):
+        calls.append((stmt, catalog, schema))
+        return _stmtResponse(["n"], [[stmt[-1]]])
+
+    monkeypatch.setattr(sql_cmd, "getClient", lambda profile: SimpleNamespace(name=profile))
+    monkeypatch.setattr(sql_cmd, "findWarehouseId", lambda client, name: "wh-1")
+    monkeypatch.setattr(sql_cmd, "runStatement", fakeRun)
+
+    result = runner.invoke(
+        app,
+        ["sql", "-s", "use catalog main; use schema sales; select 1; select 2;", "dev", "--json"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert calls == [
+        ("use catalog main", None, None),
+        ("use schema sales", "main", None),
+        ("select 1", "main", "sales"),
+        ("select 2", "main", "sales"),
+    ]
+    assert json.loads(result.output) == [{"workspace": "dev", "columns": ["n"], "rows": [["2"]]}]
+
+
+def testSqlMultiStatementStopsAtFirstFailure(
+    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failing statement stops that workspace and names which statement failed."""
+
+    writeDatabricksConfig(env.cfg, ["dev"])
+    calls: list[str] = []
+
+    def fakeRun(client, stmt, wid, **kwargs):
+        calls.append(stmt)
+        return _failedResponse("boom") if stmt == "bad" else _stmtResponse(["x"], [["1"]])
+
+    monkeypatch.setattr(sql_cmd, "getClient", lambda profile: SimpleNamespace(name=profile))
+    monkeypatch.setattr(sql_cmd, "findWarehouseId", lambda client, name: "wh-1")
+    monkeypatch.setattr(sql_cmd, "runStatement", fakeRun)
+
+    result = runner.invoke(app, ["sql", "-s", "select 1; bad; select 3", "dev", "--json"])
+
+    assert calls == ["select 1", "bad"]
+    [row] = json.loads(result.output)
+    assert row["error"].startswith("statement 2/3")
+    assert "boom" in row["error"]
+
+
+def testSqlRejectsInputWithNoStatements(env: SimpleNamespace) -> None:
+    """Input that is only separators/comments is a usage error."""
+
+    writeDatabricksConfig(env.cfg, ["dev"])
+
+    result = runner.invoke(app, ["sql", "-s", " ; -- nothing", "dev"])
 
     assert result.exit_code != 0
